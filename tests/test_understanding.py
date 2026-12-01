@@ -1,6 +1,6 @@
 """Phase 3 rules that need no model: write or answer, citations, the label rules, JSON parsing, the router's
 fallback when nothing can answer, and the design's promise that no code path sends mail."""
-import datetime, os, re, tempfile, unittest
+import datetime, os, re, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -38,7 +38,8 @@ class WriteOrAnswer(unittest.TestCase):
         self.assertEqual(a.decide('Ship it today.', 'msedge.exe', None)[0], 'write')     # unsure: write
 
     def test_terminals_always_write(self):
-        self.assertEqual(assist().decide('git status', 'WindowsTerminal.exe', False)[0], 'write')
+        terminal = 'WindowsTerminal.exe' if sys.platform == 'win32' else 'xfce4-terminal'
+        self.assertEqual(assist().decide('git status', terminal, False)[0], 'write')
 
     def test_modes(self):
         self.assertEqual(assist(talk_mode='always-write').decide('MWB, hello', 'x.exe', False)[0], 'write')

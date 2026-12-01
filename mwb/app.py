@@ -1,24 +1,32 @@
 """MWB's core (design §8): one instance, asleep in one Windows message loop, woken by a hotkey, the 15 ms key check,
-or a menu click. Heavy work goes to threads and to the speech worker process; the loop never waits on it.
+or a menu click. Heavy work goes to threads and to the speech worker process; the loop never waits on it. On Linux
+the loop is a queue with the same 15 ms tick, and shortcuts are read from X on every tick.
 
   .venv\\Scripts\\pythonw.exe -m mwb        (or double-click "Start MWB.cmd")
+  .venv/bin/python -m mwb                (Linux: ./start-mwb.sh)
 
 Phase 1: dictation by double-tapping Caps Lock or holding push-to-talk, the tray, the indicator, the speech worker
 and its memory guard, and the dictation history. Phases 2 to 4 add meetings, understanding and the daily journal."""
-import ctypes, ctypes.wintypes as wt, logging, logging.handlers, os, queue, subprocess, sys, threading, time
+import ctypes, logging, logging.handlers, os, queue, signal, subprocess, sys, threading, time
 
-from mwb import __version__, config, machine, memory_guard, recovery, winapi
+from mwb import __version__, config, machine, memory_guard, osapi, recovery
 from mwb.effort import Governor
-from mwb.winapi import user32
+
+WINDOWS = osapi.IS_WINDOWS
+if WINDOWS:
+    import ctypes.wintypes as wt
+    from mwb import winapi
+    from mwb.winapi import user32
 
 log = logging.getLogger('mwb')
 TICK_MS = 15
 EXIT_RESTART, EXIT_FAULT = 3, 2     # the watchdog starts a new core at once after 3, and counts 2 as a crash
 TICK_FAULTS = 20                    # this many failed ticks in a minute: let the watchdog start a fresh core
-user32.SetTimer.restype = ctypes.c_size_t
-user32.SetTimer.argtypes = [wt.HWND, ctypes.c_size_t, wt.UINT, ctypes.c_void_p]
-user32.GetMessageW.argtypes = [ctypes.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT]
-user32.DispatchMessageW.argtypes = [ctypes.POINTER(wt.MSG)]
+if WINDOWS:
+    user32.SetTimer.restype = ctypes.c_size_t
+    user32.SetTimer.argtypes = [wt.HWND, ctypes.c_size_t, wt.UINT, ctypes.c_void_p]
+    user32.GetMessageW.argtypes = [ctypes.POINTER(wt.MSG), wt.HWND, wt.UINT, wt.UINT]
+    user32.DispatchMessageW.argtypes = [ctypes.POINTER(wt.MSG)]
 
 
 def setup_logging():
@@ -82,15 +90,18 @@ class App:
         from mwb.ui.cards import Cards
         from mwb.ui.indicator import Indicator
         from mwb.ui.today import TodayPage
-        from mwb.ui.tray import Tray
+        if WINDOWS:
+            from mwb.ui.tray import Tray
+        else:
+            from mwb.ui.tray_gtk import Tray
 
         self.HoldWatch = HoldWatch
         self.governor = None                # set up below, once the settings are read
-        self.tid = ctypes.windll.kernel32.GetCurrentThreadId()
+        self.tid = ctypes.windll.kernel32.GetCurrentThreadId() if WINDOWS else threading.get_ident()
         self.inbox = queue.Queue()
         self.cfg = cfg = config.load()
         self.logs = setup_logging()
-        log.info('MWB %s starting (pid %d, %.1f GB free)', __version__, os.getpid(), winapi.free_gb())
+        log.info('MWB %s starting (pid %d, %.1f GB free)', __version__, os.getpid(), osapi.free_gb())
         self.crashed = recovery.begin()
         if self.crashed is not None:
             log.warning('the last run did not stop cleanly (started %s)', self.crashed.get('started', '?'))
@@ -124,8 +135,8 @@ class App:
         self.mic = FileSource(test_audio, then_silence_s=3.0) if test_audio else Mic()
         self.dictation = Dictation(cfg, self.worker, self.mic, self.ui, self.store,
                                    cleanup.load_dictionary(config.dictionary_files()))
-        self.caps = TapWatcher('Caps Lock', winapi.VK_CAPITAL) if cfg['triggers']['talk'] != 'off' else None
-        self.alt = TapWatcher('Alt', winapi.VK_MENU) if cfg['indicator']['toggle'] == 'double-tap alt' else None
+        self.caps = TapWatcher('Caps Lock', osapi.VK_CAPITAL) if cfg['triggers']['talk'] != 'off' else None
+        self.alt = TapWatcher('Alt', osapi.VK_MENU) if cfg['indicator']['toggle'] == 'double-tap alt' else None
         self.hold = None
         self.esc = False
         self.low = memory_guard.LowMemoryWatch()
@@ -166,7 +177,8 @@ class App:
     def post(self, fn):
         """Run fn on the loop's thread (from the tray, or any other thread)."""
         self.inbox.put(fn)
-        user32.PostThreadMessageW(self.tid, winapi.WM_APP, 0, 0)
+        if WINDOWS:
+            user32.PostThreadMessageW(self.tid, winapi.WM_APP, 0, 0)
 
     def run(self):
         self.tray.start()
@@ -181,6 +193,9 @@ class App:
         threading.Thread(target=self._warm_focus, daemon=True, name='focus-warm').start()
         threading.Thread(target=self._find_repos, daemon=True, name='repos').start()
         threading.Thread(target=self._machine_check, daemon=True, name='machine').start()
+        if not WINDOWS:
+            self._run_linux()
+            return
         user32.SetTimer(None, 0, TICK_MS, None)
         msg = wt.MSG()
         while self.running and user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
@@ -200,6 +215,37 @@ class App:
             else:
                 user32.TranslateMessage(ctypes.byref(msg))
                 user32.DispatchMessageW(ctypes.byref(msg))
+        self.shutdown()
+
+    def _run_linux(self):
+        """The same loop without Windows messages: posted actions wake it at once, the tick runs every 15 ms, and
+        the shortcuts X has delivered are read on every tick."""
+        next_tick = time.monotonic()
+        while self.running:
+            try:
+                fn = self.inbox.get(timeout=max(0.0, next_tick - time.monotonic()))
+            except queue.Empty:
+                fn = None
+            while fn is not None:
+                try:
+                    fn()
+                except Exception:
+                    log.exception('action failed')
+                if not self.running:
+                    break
+                try:
+                    fn = self.inbox.get_nowait()
+                except queue.Empty:
+                    fn = None
+            if not self.running or time.monotonic() < next_tick:
+                continue
+            next_tick = time.monotonic() + TICK_MS / 1000
+            try:
+                for hid in self.hotkeys.events():
+                    self.on_hotkey(self.hotkeys.name_of(hid))
+                self.tick()
+            except Exception:
+                self._tick_fault()
         self.shutdown()
 
     def _warm_focus(self):
@@ -250,7 +296,7 @@ class App:
         self.exit_code = EXIT_RESTART
         if not os.environ.get('MWB_WATCHDOG'):          # started without the watchdog: one takes over once we exit
             subprocess.Popen([self._pythonw(), '-m', 'mwb.watchdog', '--after', str(os.getpid())],
-                             cwd=str(config.HERE.parents[1]))
+                             cwd=str(config.HERE.parents[1]), start_new_session=not WINDOWS)
         self.quit()
 
     def _machine_check(self):
@@ -321,8 +367,8 @@ class App:
         self.store.set_meta('sync_check_at', datetime.datetime.now().isoformat(timespec='seconds'))
         exe = sys.executable.replace('pythonw.exe', 'python.exe')
         p = subprocess.Popen([exe, '-I', str(script), '--routes', 'all', '--no-code'], cwd=str(script.parents[2]),
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=0x08000000 | 0x4000)
-        winapi.end_with_me(p)
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **osapi.spawn_flags(low=True))
+        osapi.end_with_me(p, low=True)
         log.info('weekly sync check started')
 
     def make_room(self):
@@ -332,8 +378,8 @@ class App:
 
     def _warm_mic(self):
         """Load PortAudio now, so opening the mic later takes only the open itself."""
-        if not hasattr(self.mic, '_pa'):
-            return
+        if not WINDOWS or not hasattr(self.mic, '_pa'):
+            return                                  # Linux: pw-record starts in about 0.1 s; nothing to warm
         try:
             import pyaudiowpatch
             self.mic._pa = pyaudiowpatch.PyAudio()
@@ -438,7 +484,7 @@ class App:
                    'note': (self._note_hint, self._note)}
         press, spoken = actions[name]
         if not voice and hold.held_s >= 0.35 and not hold.released():
-            _, app = winapi.foreground_app()
+            _, app = osapi.foreground_app()
             if self.dictation.start('command', app, on_text=spoken):
                 self.command[2] = True
             else:
@@ -468,7 +514,7 @@ class App:
             self.post(lambda: self.indicator.set_state('done', 'Noted'))
 
     def start_dictation(self, trigger):
-        _, app = winapi.foreground_app()
+        _, app = osapi.foreground_app()
         if self.alt:
             self.alt.reset()
         return self.dictation.start(trigger, app)
@@ -511,7 +557,7 @@ class App:
     def open_journal_folder(self):
         folder = self.journal.folder()
         folder.mkdir(parents=True, exist_ok=True)
-        os.startfile(folder)
+        osapi.open_path(folder)
 
     def import_transcript(self):
         def chosen(path):
@@ -522,7 +568,7 @@ class App:
     def copy_last(self):
         text = self.store.last_dictation()
         if text:
-            winapi.clipboard_set(text, private=True)
+            osapi.clipboard_set(text, private=True)
         else:
             self.tray.notify('No dictation yet.')
 
@@ -530,8 +576,13 @@ class App:
         exe = sys.executable
         return exe[:-10] + 'pythonw.exe' if exe.lower().endswith('python.exe') else exe
 
+    def _window(self, module):
+        """One of MWB's own windows, in a process of its own (on Linux in its own session, so a restart of the
+        core never closes it)."""
+        osapi.detached([self._pythonw(), '-m', module], cwd=str(config.HERE.parents[1]))
+
     def open_api_key(self):
-        subprocess.Popen([self._pythonw(), '-m', 'mwb.ui.api_key'], cwd=str(config.HERE.parents[1]))
+        self._window('mwb.ui.api_key')
 
     def open_settings(self):
         if not config.USER_FILE.exists():
@@ -540,13 +591,13 @@ class App:
                 '# Your MWB settings. Copy any line from the built-in defaults and change it here; MWB reads this\n'
                 '# file when it starts. The defaults, with notes, are in the MWB folder: mwb\\config\\default.toml\n'
                 '#\n# Example:\n# [indicator]\n# size = "medium"\n', encoding='utf-8')
-        os.startfile(config.USER_FILE)
+        osapi.open_path(config.USER_FILE)
 
     def open_settings_window(self):
-        subprocess.Popen([self._pythonw(), '-m', 'mwb.ui.settings'], cwd=str(config.HERE.parents[1]))
+        self._window('mwb.ui.settings')
 
     def open_setup(self):
-        subprocess.Popen([self._pythonw(), '-m', 'mwb.ui.setup'], cwd=str(config.HERE.parents[1]))
+        self._window('mwb.ui.setup')
 
     def restart_now(self):
         if self.idle():
@@ -556,12 +607,15 @@ class App:
             self.settings_mtime = None                  # check_settings() restarts it when idle
 
     def open_logs(self):
-        os.startfile(self.logs)
+        osapi.open_path(self.logs)
 
     def quit(self):
         log.info('quitting')
         self.running = False
-        user32.PostThreadMessageW(self.tid, winapi.WM_QUIT, 0, 0)
+        if WINDOWS:
+            user32.PostThreadMessageW(self.tid, winapi.WM_QUIT, 0, 0)
+        else:
+            self.inbox.put(lambda: None)            # wake the loop so it sees running is False
 
     def shutdown(self):
         if self.dictation.state == 'listening':
@@ -584,13 +638,17 @@ class App:
 
 
 def main():
-    winapi.dpi_aware()
-    if not winapi.single_instance():
+    osapi.init_threads()                # Linux: before any window, since Tk, GTK and MWB share Xlib
+    osapi.dpi_aware()
+    if not osapi.single_instance():
         return 0                        # MWB is already running; its tray icon is the one to use
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('MWB.Core')
     except (AttributeError, OSError):
         pass
     app = App()
+    if not WINDOWS:                     # logging out, or `kill`: quit cleanly, as the tray's Quit does
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(sig, lambda *_: app.post(app.quit))
     app.run()
     return app.exit_code

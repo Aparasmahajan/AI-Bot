@@ -169,7 +169,8 @@ class SettingsWindow:
                           if e['by_feature'] else '') + '.')
         ttk.Label(page, text=summary, style='Small.TLabel').pack(anchor='w', pady=(px(8), px(8)))
         ttk.Button(page, text='Open the setup screen…', command=lambda: subprocess.Popen(
-            [sys.executable, '-m', 'mwb.ui.setup'], cwd=str(config.HERE.parents[1]))).pack(anchor='w')
+            [sys.executable, '-m', 'mwb.ui.setup'], cwd=str(config.HERE.parents[1]),
+            start_new_session=sys.platform != 'win32')).pack(anchor='w')
 
     # ---- saving ------------------------------------------------------------------------------------------------
 
@@ -243,7 +244,8 @@ class SettingsWindow:
     def open_file(self):
         if not config.USER_FILE.exists():
             config.save_user({})
-        os.startfile(config.USER_FILE)
+        from mwb import osapi
+        osapi.open_path(config.USER_FILE)
 
 
 def main():

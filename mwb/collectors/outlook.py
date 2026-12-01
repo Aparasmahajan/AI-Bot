@@ -3,7 +3,11 @@ At the start of a call MWB looks for a calendar item running within 10 minutes e
 and meeting platform. Decision 4: MWB may start Outlook when it isn't running. Answer mode reads upcoming items, the
 email skill the open email, and the journal the subjects and recipients of sent mail (never bodies) and tomorrow's
 calendar. Drafts are only ever displayed: there is no Send() anywhere in MWB."""
-import ctypes, ctypes.wintypes as wt, datetime, logging, re
+import ctypes, datetime, logging, re, sys
+
+WINDOWS = sys.platform == 'win32'
+if WINDOWS:
+    import ctypes.wintypes as wt
 
 log = logging.getLogger('mwb.outlook')
 LINK = re.compile(r'(teams\.microsoft\.com|zoom\.us|meet\.google\.com|webex\.com)', re.I)
@@ -11,7 +15,7 @@ PLATFORM = {'teams.microsoft.com': 'teams', 'zoom.us': 'zoom', 'meet.google.com'
 
 
 class SYSTEMTIME(ctypes.Structure):
-    _fields_ = [(n, wt.WORD) for n in ('wYear', 'wMonth', 'wDayOfWeek', 'wDay', 'wHour', 'wMinute', 'wSecond',
+    _fields_ = [(n, ctypes.c_uint16) for n in ('wYear', 'wMonth', 'wDayOfWeek', 'wDay', 'wHour', 'wMinute', 'wSecond',
                                        'wMilliseconds')]
 
 
@@ -28,6 +32,8 @@ def meeting_at(when, mode='start'):
     """{'subject', 'platform'} of the calendar item running at `when`, or None. Call off the main thread."""
     if mode == 'off':
         return None
+    if not WINDOWS:
+        return None                         # no classic Outlook on Linux
     import comtypes
     import comtypes.client
     comtypes.CoInitialize()
@@ -73,6 +79,8 @@ def upcoming(hours=12, mode='start', limit=5):
     """[{'subject', 'start', 'end', 'organizer', 'attendees'}] for calendar items from now on, for answer mode."""
     if mode == 'off':
         return []
+    if not WINDOWS:
+        return []                         # no classic Outlook on Linux
     import comtypes
     comtypes.CoInitialize()
     try:
@@ -101,6 +109,8 @@ def upcoming(hours=12, mode='start', limit=5):
 
 def current_mail():
     """(subject, sender, body) of the email open or selected in classic Outlook, or None. Untrusted text."""
+    if not WINDOWS:
+        return None                         # no classic Outlook on Linux
     import comtypes
     comtypes.CoInitialize()
     try:
@@ -118,6 +128,8 @@ def current_mail():
 def open_reply_draft(text):
     """Open a reply to the current email as a draft window with this text on top. It never sends: there is no
     Send() anywhere in MWB, and you decide in Outlook. True if the draft opened."""
+    if not WINDOWS:
+        return False                         # no classic Outlook on Linux
     import comtypes
     comtypes.CoInitialize()
     try:
@@ -146,6 +158,8 @@ def mail_day(start, end, mode='if-running', limit=60):
     bodies (EML-4). None when classic Outlook can't be read."""
     if mode == 'off':
         return None
+    if not WINDOWS:
+        return None                         # no classic Outlook on Linux
     import comtypes
     comtypes.CoInitialize()
     try:
@@ -172,6 +186,8 @@ def calendar_between(start, end, mode='if-running', limit=12):
     """[{'subject', 'start', 'end'}] for calendar items starting between start and end."""
     if mode == 'off':
         return []
+    if not WINDOWS:
+        return []                         # no classic Outlook on Linux
     import comtypes
     comtypes.CoInitialize()
     try:
@@ -193,6 +209,8 @@ def calendar_between(start, end, mode='if-running', limit=12):
 
 def journal_draft(subject, body, to=''):
     """Open a new email with the journal, as a draft window (JNL-4). MWB never sends it. True if it opened."""
+    if not WINDOWS:
+        return False                         # no classic Outlook on Linux
     import comtypes
     comtypes.CoInitialize()
     try:

@@ -11,7 +11,7 @@ import collections, datetime, logging, queue, re, shutil, threading, time, wave
 from array import array
 from pathlib import Path
 
-from mwb import config, winapi
+from mwb import config, osapi
 from mwb.audio.recorder import Recorder
 from mwb.sensors import system
 from mwb.sensors.meeting_detector import Apps, Call, Detector
@@ -119,7 +119,7 @@ class Meetings:
         if self.current:
             self.stop('you pressed the shortcut')
         else:
-            _, exe = winapi.foreground_app()
+            _, exe = osapi.foreground_app()
             self.start(Call('manual', 'manual', 'Manual recording', 'record', False, time.time(),
                             title=f'Recorded by hand in {exe or "?"}'))
 
@@ -242,7 +242,7 @@ class Meetings:
                 if live and not (self.m.get('live', True) and system.on_mains() and not self.cpu.busy()):
                     break                       # live only on mains with a calm CPU (and not at effort E1)
                 if not self.whisper.memory_ok():
-                    log.info('waiting for memory to transcribe (%.2f GB free)', winapi.free_gb())
+                    log.info('waiting for memory to transcribe (%.2f GB free)', osapi.free_gb())
                     break
                 self._transcribe(mid, path, live)
 

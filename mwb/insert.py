@@ -5,7 +5,7 @@ When the clipboard holds something that isn't text (an image, copied files), or 
 the text is typed as Unicode key events instead, so nothing you copied is lost."""
 import logging, time
 
-from mwb import winapi
+from mwb import osapi
 
 log = logging.getLogger('mwb.insert')
 
@@ -14,18 +14,18 @@ def insert(text, restore_ms=400, type_instead=(), app=''):
     """Returns 'paste', 'type' or 'none'. Call off the main thread: it waits for keys and for the app."""
     if not text:
         return 'none'
-    if not winapi.wait_keys_up(timeout=3.0):
+    if not osapi.wait_keys_up(timeout=3.0):
         log.warning('keys still held after 3 s; inserting anyway')
     if app.lower() in {a.lower() for a in type_instead}:
-        winapi.type_text(text)
+        osapi.type_text(text)
         return 'type'
-    saved = winapi.clipboard_get()
-    if saved is None or not winapi.clipboard_set(text, private=True):
-        winapi.type_text(text)
+    saved = osapi.clipboard_get()
+    if saved is None or not osapi.clipboard_set(text, private=True):
+        osapi.type_text(text)
         return 'type'
-    ours = winapi.user32.GetClipboardSequenceNumber()
-    winapi.send_keys((winapi.VK_CONTROL, False), (winapi.VK_V, False), (winapi.VK_V, True), (winapi.VK_CONTROL, True))
+    ours = osapi.clipboard_seq()
+    osapi.send_paste(app)                           # Ctrl+V; Ctrl+Shift+V in a Linux terminal
     time.sleep(restore_ms / 1000)                   # the app reads the clipboard after the keys arrive
-    if winapi.user32.GetClipboardSequenceNumber() == ours:     # unless something else changed it meanwhile
-        winapi.clipboard_set(saved)
+    if osapi.clipboard_seq() == ours:               # unless something else changed it meanwhile
+        osapi.clipboard_set(saved)
     return 'paste'

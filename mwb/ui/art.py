@@ -257,7 +257,7 @@ PANEL_W, BODY_LINES = 440, 9
 
 @lru_cache(maxsize=4)
 def mono(px):
-    for name in ('consola.ttf', 'cour.ttf'):
+    for name in ('consola.ttf', 'cour.ttf', 'DejaVuSansMono.ttf', 'LiberationMono-Regular.ttf'):
         try:
             return ImageFont.truetype(name, px)
         except OSError:

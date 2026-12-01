@@ -1,9 +1,12 @@
 """The look of MWB's own windows (setup, settings): the demo's light theme on Tkinter's clam theme, as the API key
 window first set it, so they look like one product."""
+import sys
 from tkinter import ttk
 
 from mwb.ui.api_key import (AMBER, AMBER_WASH, COBALT, COBALT_DARK, COBALT_SOFT, FADED, FONT, INK, INK_2, INK_3, OK,
-                            OK_WASH, PAPER, RULE, SHEET, SIGNAL, _icon as icon, _prepare_process as prepare)
+                            OK_WASH, PAPER, RULE, SEMIBOLD, SHEET, SIGNAL, _icon as icon, _prepare_process as prepare)
+
+_BOLD = () if sys.platform == 'win32' else ('bold',)       # Linux has no "Semibold" family: bold it is
 
 __all__ = ['AMBER', 'AMBER_WASH', 'COBALT', 'FONT', 'INK', 'INK_2', 'INK_3', 'OK', 'OK_WASH', 'PAPER', 'RULE',
            'SHEET', 'SIGNAL', 'apply', 'prepare', 'place']
@@ -20,8 +23,8 @@ def apply(root, title):
     s = ttk.Style(root)
     s.theme_use('clam')
     s.configure('.', background=SHEET, foreground=INK, font=(FONT, 10))
-    s.configure('Title.TLabel', font=(FONT + ' Semibold', 15))
-    s.configure('Head.TLabel', font=(FONT + ' Semibold', 11))
+    s.configure('Title.TLabel', font=(*SEMIBOLD, 15, *_BOLD))
+    s.configure('Head.TLabel', font=(*SEMIBOLD, 11, *_BOLD))
     s.configure('Sub.TLabel', foreground=INK_2)
     s.configure('Small.TLabel', foreground=INK_3, font=(FONT, 9))
     s.configure('Warn.TLabel', foreground=AMBER, font=(FONT, 9))
@@ -60,6 +63,16 @@ def apply(root, title):
 
 def place(root):
     """Centre the window, a little above the middle, and bring it to the front."""
+    if sys.platform != 'win32':
+        root.update_idletasks()
+        w, h = root.winfo_reqwidth(), root.winfo_reqheight()
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        root.geometry(f'+{(sw - w) // 2}+{max(0, (sh - h) // 3)}')
+        root.lift()
+        root.attributes('-topmost', True)
+        root.after(400, lambda: root.attributes('-topmost', False))
+        root.focus_force()
+        return
     import ctypes
     root.update_idletasks()
     w, h = root.winfo_reqwidth(), root.winfo_reqheight()

@@ -6,7 +6,7 @@ It starts only when the API can't be used, with a random port and a key of its o
 last job, which gives its 1.3-2.4 GB back. The memory guard decides whether it may load at all."""
 import json, logging, os, secrets, socket, subprocess, threading, time, urllib.request
 
-from mwb import config, memory_guard, winapi
+from mwb import config, machine, memory_guard, osapi
 
 log = logging.getLogger('mwb.local')
 SIZE_GB = {'Qwen3.5-2B-Q4_K_M.gguf': 1.25, 'Qwen3.5-4B-Q4_K_M.gguf': 2.42}       # measured 12 Oct 2026
@@ -43,10 +43,10 @@ class LocalModel:
                 state, free = memory_guard.verdict(need, self.margin)
             if state == 'short':
                 raise RuntimeError(f'the local model needs {need:.1f} GB and only {free:.1f} GB is free')
-            exe = self.root / 'cpu' / 'llama-server.exe'
+            exe = machine.llama_server(self.root)
             path = self.root / 'models' / model
             if not exe.exists() or not path.exists():
-                raise RuntimeError('the local model or llama-server was not found in Tools\\llamacpp')
+                raise RuntimeError(f'the local model or llama-server was not found in {self.root}')
             s = socket.socket()
             s.bind(('127.0.0.1', 0))
             self.port = s.getsockname()[1]
@@ -58,8 +58,8 @@ class LocalModel:
             t0 = time.monotonic()
             self.proc = subprocess.Popen(args, cwd=str(exe.parent), stdin=subprocess.DEVNULL,
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                         creationflags=0x08000000)
-            winapi.end_with_me(self.proc)
+                                         **osapi.spawn_flags())
+            osapi.end_with_me(self.proc)
             self.model = model
             while time.monotonic() - t0 < 120:
                 if self.proc.poll() is not None:

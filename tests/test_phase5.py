@@ -130,12 +130,12 @@ class Recovery(unittest.TestCase):
             def wait(self):
                 return P.codes.pop(0)
         with mock.patch.object(watchdog.subprocess, 'Popen', P), mock.patch.object(watchdog.time, 'sleep'), \
-                mock.patch.object(watchdog, 'note'), mock.patch.object(watchdog.kernel32, 'CreateMutexW'), \
-                mock.patch.object(watchdog.ctypes, 'get_last_error', return_value=0):
+                mock.patch.object(watchdog, 'note'), mock.patch.object(watchdog, 'already_running', return_value=False), \
+                mock.patch.object(watchdog, 'end_leftovers'):
             P.codes = [3, 1, 0]                     # restart asked, a crash, then you quit
             self.assertEqual(watchdog.main([]), 0)
             P.codes = [1, 1, 1, 1]                  # four crashes: stop, and say so
-            with mock.patch.object(watchdog.ctypes.windll.user32, 'MessageBoxW') as box:
+            with mock.patch.object(watchdog, 'tell') as box:
                 self.assertEqual(watchdog.main([]), 1)
                 box.assert_called_once()
 
@@ -172,7 +172,7 @@ class Forget(unittest.TestCase):
         j = tmp() / '2026-10-05.md'
         j.write_text('journal', encoding='utf-8')
         self.store.run("INSERT INTO journals (day, path) VALUES ('2026-10-05', ?)", (str(j),))
-        with mock.patch.object(forget.winapi, 'recycle') as recycle:
+        with mock.patch.object(forget.osapi, 'recycle') as recycle:
             n = forget.day(self.store, datetime.date(2026, 10, 5))
             recycle.assert_called_once_with(str(j))
         self.assertEqual(n, {'meetings': 1, 'dictations': 1, 'activity': 1, 'journal_notes': 1, 'journal': 1})

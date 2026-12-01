@@ -1,12 +1,12 @@
 """Hotkeys, double taps and hold detection (design §13.1), as measured in P0-2 on 14 Oct 2026.
 
-No keyboard hook. Shortcuts go through RegisterHotKey with MOD_NOREPEAT, each with a fallback list. Caps Lock and
-Alt can't be registered without breaking them, so the core reads only those two keys' up/down state every 15 ms:
-two clean taps within 350 ms make a double tap, and Caps Lock is put back to the state it had before the first."""
+No keyboard hook. Shortcuts go through RegisterHotKey with MOD_NOREPEAT (XGrabKey on Linux), each with a fallback
+list. Caps Lock and Alt can't be registered without breaking them, so the core reads only those two keys' up/down
+state every 15 ms: two clean taps within 350 ms make a double tap, and Caps Lock is put back to the state it had
+before the first."""
 import logging, time
 
-from mwb import winapi
-from mwb.winapi import user32
+from mwb import osapi as winapi
 
 log = logging.getLogger('mwb.keys')
 
@@ -45,7 +45,7 @@ class Hotkeys:
         for combo in ([candidates] if isinstance(candidates, str) else candidates):
             mods, vk, held = parse(combo)
             hid = self.next_id
-            if user32.RegisterHotKey(None, hid, mods | winapi.MOD_NOREPEAT, vk):
+            if winapi.register_hotkey(hid, mods, vk):
                 self.next_id += 1
                 self.by_id[hid] = name
                 self.active[name] = (hid, combo, held)
@@ -57,12 +57,16 @@ class Hotkeys:
     def unregister(self, name):
         if name in self.active:
             hid, _, _ = self.active.pop(name)
-            user32.UnregisterHotKey(None, hid)
+            winapi.unregister_hotkey(hid)
             self.by_id.pop(hid, None)
 
     def unregister_all(self):
         for name in list(self.active):
             self.unregister(name)
+
+    def events(self):
+        """Linux: the ids pressed since the last tick (Windows delivers them as WM_HOTKEY messages instead)."""
+        return winapi.hotkey_events()
 
     def name_of(self, hotkey_id):
         return self.by_id.get(hotkey_id)
@@ -81,23 +85,28 @@ class TapWatcher:
         self.dirty = False
         self.caps_before = None
         self.first_tap = None           # (time up, clean, Caps Lock state before it)
+        self.caps_idle = None           # Linux: Caps Lock's state while the key was last up
+        self.caps_next = 0.0            # Linux: when to read it again (it changes only when the key is pressed)
 
     def reset(self):
-        self.was_down = winapi.down(self.vk)
+        self.was_down = winapi.key_state(self.vk)[0]   # also clears Windows' "pressed since last check" bit
         self.first_tap = None
-        user32.GetAsyncKeyState(self.vk)        # clear the "pressed since last check" bit
 
     def step(self, now):
         """True when a clean double tap has just finished."""
-        state = user32.GetAsyncKeyState(self.vk)
-        d, pressed_since = bool(state & 0x8000), bool(state & 1)
+        d, pressed_since = winapi.key_state(self.vk)
         hit = False
+        caps = self.vk == winapi.VK_CAPITAL
+        if caps and not d and not winapi.CAPS_TOGGLES_ON_PRESS and (self.was_down or now >= self.caps_next):
+            self.caps_idle = winapi.caps_on()               # just let go, or four times a second: each read wakes X
+            self.caps_next = now + 0.25
         if d and not self.was_down:
             self.t_down, self.dirty = now, False
-            if self.vk == winapi.VK_CAPITAL:
-                self.caps_before = winapi.caps_on() ^ True     # Windows has already toggled it
+            if caps:
+                self.caps_before = (winapi.caps_on() ^ True if winapi.CAPS_TOGGLES_ON_PRESS     # Windows: toggled
+                                    else self.caps_idle)
         if d:
-            self.dirty |= any(winapi.down(v) for v in OTHERS if v != self.vk)
+            self.dirty |= any(winapi.key_state(v)[0] for v in OTHERS if v != self.vk)
         if not d and self.was_down:
             hit = self._tap(now, now - self.t_down)
         elif not d and not self.was_down and pressed_since:     # down and up between two checks
@@ -119,7 +128,7 @@ class TapWatcher:
             if self.vk == winapi.VK_CAPITAL and caps_before is not None and winapi.caps_on() != caps_before:
                 winapi.send_keys((winapi.VK_CAPITAL, False), (winapi.VK_CAPITAL, True))    # put the light back
                 time.sleep(0.03)
-                user32.GetAsyncKeyState(winapi.VK_CAPITAL)       # so our own press isn't counted as a tap
+                winapi.key_state(winapi.VK_CAPITAL)       # so our own press isn't counted as a tap
                 self.was_down = False
             return True
         self.first_tap = (now, clean, self.caps_before)

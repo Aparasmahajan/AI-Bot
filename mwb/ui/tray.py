@@ -1,8 +1,12 @@
 """The tray icon and its menu (design §13.2), with pystray. pystray runs its own small message loop on its own
-thread; menu clicks are handed to the core's loop through `post`, so all real work happens in one place."""
-import pystray
+thread; menu clicks are handed to the core's loop through `post`, so all real work happens in one place.
+On Linux, tray_gtk.py takes its place."""
+import sys
 
 from mwb.ui import art
+
+if sys.platform == 'win32':
+    import pystray
 
 STATUS = {'idle': 'Ready', 'listening': 'Listening', 'working': 'Writing', 'done': 'Ready', 'paused': 'Paused',
           'loading': 'Loading speech'}

@@ -5,9 +5,11 @@ machine's own settings: they never travel with you, unlike %APPDATA%\\MWB\\confi
 The probe is the one P0-6 proved on this laptop: one PowerShell CIM query, about 2 s, run off the core's loop. The
 fingerprint is built from the CPU, RAM size, memory sticks, GPUs and NPU, so adding a memory stick counts as a new
 machine and brings the setup screen back."""
-import ctypes, datetime, hashlib, json, logging, os, shutil, subprocess, tomllib
+import ctypes, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, tomllib
 
-from mwb import config, winapi
+from pathlib import Path
+
+from mwb import config, osapi
 
 log = logging.getLogger('mwb.machine')
 FOLDER = config.LOCAL / 'machine'
@@ -25,16 +27,52 @@ def _list(v):
     return [] if v is None else v if isinstance(v, list) else [v]
 
 
+def probe_linux():
+    """The same record on Linux, without root: /proc for the CPU and memory, udev for the memory sticks (the
+    firmware's DMI table, as systemd publishes it), lspci for the GPUs, /sys/class/accel for an NPU."""
+    try:
+        cpuinfo = open('/proc/cpuinfo').read()
+    except OSError as e:
+        raise RuntimeError(f'the hardware could not be read ({type(e).__name__})')
+    name = re.search(r'^model name\s*:\s*(.+)$', cpuinfo, re.M)
+    flags = set((re.search(r'^flags\s*:\s*(.+)$', cpuinfo, re.M) or re.match('()', '')).group(1).split())
+    cores = len(set(re.findall(r'^physical id\s*:\s*(\d+)$\n(?:.*\n)*?^core id\s*:\s*(\d+)$', cpuinfo, re.M)))
+    sticks, mts = 0, 0
+    try:
+        out = subprocess.run(['udevadm', 'info', '-q', 'property', '-p', '/sys/devices/virtual/dmi/id'],
+                             capture_output=True, text=True, timeout=10).stdout
+        sizes = re.findall(r'^MEMORY_DEVICE_(\d+)_SIZE=(\d+)$', out, re.M)
+        sticks = sum(1 for _, size in sizes if int(size) > 0)
+        speeds = [int(v) for v in re.findall(r'^MEMORY_DEVICE_\d+_(?:CONFIGURED_)?SPEED_MTS=(\d+)$', out, re.M)]
+        mts = min(speeds or [0])
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    gpus = []
+    try:
+        out = subprocess.run(['lspci'], capture_output=True, text=True, timeout=10).stdout
+        gpus = [l.split(': ', 1)[1] for l in out.splitlines()
+                if re.search(r'VGA compatible|3D controller|Display controller', l) and ': ' in l]
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return {'cpu': ' '.join((name.group(1) if name else '').split()), 'cores': cores or os.cpu_count() or 0,
+            'threads': os.cpu_count() or 0, 'avx2': 'avx2' in flags, 'avx512': 'avx512f' in flags,
+            'ram_gb': round(osapi.total_gb()), 'memory_sticks': sticks, 'memory_mts': mts,
+            'bandwidth_peak_gbs': round(sticks * mts * 8 / 1000, 1), 'gpu': gpus,
+            'npu': os.path.isdir('/sys/class/accel') and bool(os.listdir('/sys/class/accel'))}
+
+
 def probe():
     """The hardware, as P0-6 records it. Raises RuntimeError if Windows won't say."""
+    if sys.platform != 'win32':
+        return probe_linux()
     try:
         out = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', PROBE], capture_output=True,
-                             text=True, timeout=60, creationflags=0x08000000).stdout.strip()
+                             text=True, timeout=60, **osapi.spawn_flags()).stdout.strip()
         d = json.loads(out)
     except (OSError, subprocess.TimeoutExpired, ValueError) as e:
         raise RuntimeError(f'the hardware could not be read ({type(e).__name__})')
     has = ctypes.windll.kernel32.IsProcessorFeaturePresent
-    m = winapi.MEMORYSTATUSEX(dwLength=ctypes.sizeof(winapi.MEMORYSTATUSEX))
+    m = osapi.MEMORYSTATUSEX(dwLength=ctypes.sizeof(osapi.MEMORYSTATUSEX))
     ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
     sticks = _list(d.get('mem'))
     mts = min([int(s.get('ConfiguredClockSpeed') or s.get('Speed') or 0) for s in sticks] or [0])
@@ -158,6 +196,19 @@ def save(fp, data):
     return p
 
 
+def llama_server(root):
+    """llama-server in the llama.cpp folder: cpu\\llama-server.exe on Windows; on Linux in the folder, its bin/ or
+    cpu/, or on PATH."""
+    if sys.platform == 'win32':
+        return root / 'cpu' / 'llama-server.exe'
+    for p in (root / 'cpu' / 'llama-server', root / 'bin' / 'llama-server', root / 'llama-server',
+              root / 'build' / 'bin' / 'llama-server'):
+        if p.exists():
+            return p
+    found = shutil.which('llama-server')
+    return Path(found) if found else root / 'bin' / 'llama-server'
+
+
 def models_needed(cfg, levels):
     """[(what, path, found?)] for the models and programs the chosen levels use on this machine."""
     llm, m, sp = cfg['llm'], cfg['meetings'], cfg['speech']
@@ -165,7 +216,7 @@ def models_needed(cfg, levels):
     rows = [('Speech (Parakeet, in AI-App)', config.path(os.environ.get('MWB_ASR_PYTHON') or sp['python'])),
             ('Meetings (whisper-cli)', config.path(m['whisper_cli'])),
             ('Meetings (whisper small)', config.path(m['whisper_model'])),
-            ('Local fallback (llama-server)', llama / 'cpu' / 'llama-server.exe'),
+            ('Local fallback (llama-server)', llama_server(llama)),
             ('Local fallback (Qwen3.5 2B)', llama / 'models' / llm['local_model'])]
     if any(LEVELS.index(l) >= 1 for l in levels):
         rows.append(('Code and journal fallback (Qwen3.5 4B)', llama / 'models' / llm['local_model_big']))

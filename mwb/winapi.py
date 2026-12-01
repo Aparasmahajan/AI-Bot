@@ -45,6 +45,7 @@ MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4
 WM_TIMER, WM_HOTKEY, WM_QUIT, WM_APP = 0x0113, 0x0312, 0x0012, 0x8000
 CF_UNICODETEXT, GMEM_MOVEABLE = 13, 0x2
 KEYEVENTF_KEYUP, KEYEVENTF_UNICODE = 0x2, 0x4
+CAPS_TOGGLES_ON_PRESS = True    # Windows has toggled Caps Lock by the time the key-down is seen
 
 
 class KEYBDINPUT(ctypes.Structure):
@@ -97,8 +98,40 @@ def type_text(text):
         time.sleep(0.01)
 
 
+def key_state(vk):
+    """(down now, pressed since the last check)."""
+    s = user32.GetAsyncKeyState(vk)
+    return bool(s & 0x8000), bool(s & 1)
+
+
 def down(vk):
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+def send_paste(app=''):
+    send_keys((VK_CONTROL, False), (VK_V, False), (VK_V, True), (VK_CONTROL, True))
+
+
+def send_copy(app=''):
+    send_keys((VK_CONTROL, False), (0x43, False), (0x43, True), (VK_CONTROL, True))
+
+
+def init_threads():
+    pass
+
+
+# ---- global shortcuts: WM_HOTKEY arrives through the core's message loop ------------------------------------------
+
+def register_hotkey(hid, mods, vk):
+    return bool(user32.RegisterHotKey(None, hid, mods | MOD_NOREPEAT, vk))
+
+
+def unregister_hotkey(hid):
+    user32.UnregisterHotKey(None, hid)
+
+
+def hotkey_events():
+    return []
 
 
 def caps_on():
@@ -182,6 +215,10 @@ def clipboard_set(text, private=False):
         user32.CloseClipboard()
 
 
+def clipboard_seq():
+    return user32.GetClipboardSequenceNumber()
+
+
 # ---- windows and processes -------------------------------------------------------------------------------------
 
 def foreground_app():
@@ -197,6 +234,33 @@ def foreground_app():
             name = buf.value.rsplit('\\', 1)[-1]
         kernel32.CloseHandle(h)
     return hwnd, name
+
+
+def window_title(hwnd):
+    buf = ctypes.create_unicode_buffer(300)
+    user32.GetWindowTextW(hwnd, buf, 300)
+    return buf.value
+
+
+def work_area(monitor=None):
+    """(left, top, right, bottom) of the primary screen above the taskbar."""
+    r = (ctypes.c_long * 4)()
+    user32.SystemParametersInfoW(0x30, 0, r, 0)                         # SPI_GETWORKAREA
+    return tuple(r)
+
+
+def open_path(target):
+    import os
+    os.startfile(str(target))
+
+
+def detached(args, **kw):
+    import subprocess
+    return subprocess.Popen(args, **kw)
+
+
+def notify(title, message, icon=None):
+    pass                                                                # the tray's balloon does this on Windows
 
 
 class MEMORYSTATUSEX(ctypes.Structure):
@@ -278,7 +342,12 @@ kernel32.AssignProcessToJobObject.argtypes = [wt.HANDLE, wt.HANDLE]
 _JOB = None
 
 
-def end_with_me(proc):
+def spawn_flags(low=False):
+    """Extra subprocess.Popen arguments: no console window, and below-normal priority when low."""
+    return {'creationflags': 0x08000000 | (0x4000 if low else 0)}
+
+
+def end_with_me(proc, low=False):
     """Put a child process (subprocess.Popen) in a job that Windows ends when the core exits, even by a crash,
     so a speech engine can never be left holding a gigabyte."""
     global _JOB

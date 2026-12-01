@@ -1,0 +1,41 @@
+# MWB's built-in settings on Linux: read after default.toml, before your own ~/.config/MWB/config.toml.
+# Only what differs from Windows is here: paths, program names, and what Linux doesn't have (Outlook).
+# Paths may start with ~ and use $HOME.
+
+[hotkeys]
+# The same shortcuts as on Windows; none of them is taken on XFCE (its Ctrl+Alt shortcuts are T, L, D, F, Del,
+# Esc, Print, the digits and the arrows). The first one X lets MWB grab wins.
+
+[dictation]
+type_instead = []                   # programs that block paste get typed text instead, by name, e.g. ["remmina"]
+
+[speech]
+# The speech worker runs in MWA's Parakeet environment on this laptop (onnxruntime and onnx-asr, with the
+# Parakeet TDT 0.6B v2 int8 model already in ~/.cache/huggingface). MWB_ASR_PYTHON overrides this.
+python = '~/Documents/Projects/MWA/addon/parakeet/.venv/bin/python'
+
+[meetings]
+# MWA's whisper.cpp build. ggml-small.bin (466 MB, English, Hindi and Hinglish) is the model MWB was measured with;
+# until it is in ~/.local/share/MWB/models, the English-only base model MWA already has is used.
+whisper_cli = '~/Documents/Projects/MWA/addon/whisper-linux/whisper-cli'
+whisper_model = '~/Documents/Projects/MWA/addon/ggml-base.en.bin'
+language = "en"                     # base.en hears English only; with ggml-small.bin set "auto"
+model_gb = 0.3                      # base.en's working set; small needs 0.8
+outlook = "off"                     # there is no classic Outlook on Linux
+
+[llm]
+# llama.cpp's llama-server for the local fallback: in ~/Tools/llamacpp (or its bin/ or cpu/ folder), or on PATH.
+llamacpp = '~/Tools/llamacpp'
+
+[journal]
+folder = ""                         # empty: ~/Documents/MWB/journal (your XDG Documents folder)
+repo_roots = ['~/Documents/Projects']
+email = "off"
+denylist = ["*bank*", "*whatsapp*", "*netbanking*", "*password*", "*private*", "*incognito*", "*keepass*",
+            "*bitwarden*"]
+
+[assist]
+# Programs whose typing area isn't reported as a text box: there a double tap always writes
+always_write_in = ["xfce4-terminal", "gnome-terminal-server", "konsole", "qterminal", "xterm", "kitty", "alacritty",
+                   "terminator", "tilix", "wezterm-gui", "foot", "code", "codium", "cursor", "idea", "pycharm",
+                   "sublime_text", "mousepad", "gedit", "kate"]

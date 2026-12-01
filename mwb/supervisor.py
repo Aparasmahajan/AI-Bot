@@ -6,12 +6,11 @@ exits by itself after 15 idle minutes or if the core disappears. Ending the proc
 import http.client, json, logging, os, secrets, subprocess, threading, time
 from pathlib import Path
 
-from mwb import config, memory_guard, winapi
+from mwb import config, memory_guard, osapi
 from mwb.audio.capture import wav_bytes
 
 log = logging.getLogger('mwb.asr')
 SERVER = Path(__file__).parent / 'workers' / 'asr' / 'server.py'
-CREATE_NO_WINDOW = 0x08000000
 
 
 class WorkerError(Exception):
@@ -70,9 +69,8 @@ class SpeechWorker:
                     '--idle-min', str(d['idle_unload_min']), '--parent', str(os.getpid())]
             self.started_at = time.monotonic()
             self.proc = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                         stderr=subprocess.PIPE, creationflags=CREATE_NO_WINDOW,
-                                         cwd=str(SERVER.parent))
-            winapi.end_with_me(self.proc)
+                                         stderr=subprocess.PIPE, cwd=str(SERVER.parent), **osapi.spawn_flags())
+            osapi.end_with_me(self.proc)
             log.info('speech worker starting (%s; %.1f GB free)', reason or 'on request', free)
             self.on_state('loading')
             threading.Thread(target=self._read_stdout, args=(self.proc,), daemon=True, name='asr-out').start()
@@ -174,12 +172,11 @@ class Whisper:
     def transcribe(self, wav, threads=2, low_priority=True, timeout=900):
         """[(start s, end s, text)] for one WAV file at any rate, and the language whisper heard."""
         out = Path(wav).with_suffix('')
-        flags = CREATE_NO_WINDOW | (0x4000 if low_priority else 0)          # BELOW_NORMAL_PRIORITY_CLASS
         p = subprocess.Popen([str(self.exe), '-m', str(self.model), '-f', str(wav), '-t', str(threads), '-l',
                               self.language, '-sns', '-np', '-oj', '-of', str(out)], cwd=str(self.exe.parent),
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                             creationflags=flags)
-        winapi.end_with_me(p)
+                             **osapi.spawn_flags(low_priority))            # below-normal priority when low
+        osapi.end_with_me(p, low=low_priority)
         try:
             _, err = p.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:

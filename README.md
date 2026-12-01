@@ -7,6 +7,8 @@ MWB is the working name of a Wispr-Flow-like work assistant for Windows. It is b
 - records and labels meetings in any call app;
 - writes your end-of-day journal with real commit IDs.
 
+**Linux, 23 November 2026:** MWB also runs on Linux in an X11 session (built and tested on Kali with XFCE, on the same kind of laptop). See [Linux](#linux) below.
+
 **Status, 16 October 2026:**
 - The design document is at Rev G: it now describes MWB as built on 14 October, with Phase 0's measured numbers. The interactive demo was brought in line too.
 - **Phase 4, the daily journal, is built** (16 Oct): at 18:30, or when you press Ctrl+Alt+Shift+J, MWB writes the day's commits, meetings, time per project, voice notes and tomorrow's calendar to `Documents\MWB\journal`. Every sentence the model writes cites its facts, and a checker removes any that don't hold up.
@@ -32,6 +34,7 @@ See [TODO.md](TODO.md).
 | [TODO.md](TODO.md) | What to do next, the open decisions, and what's done |
 | `Start MWB.cmd` | Double-click to start MWB. It lives in the tray, next to the clock; starting it twice does nothing |
 | `Set API key.cmd` | Double-click to add your Groq key. It is checked with Groq, then kept in Windows Credential Manager, never in a file. The tray menu opens the same window |
+| `start-mwb.sh`, `set-api-key.sh`, `tools/setup_linux.sh` | The same on Linux; see [Linux](#linux) |
 | [mwb/](mwb/) | The app's code: the core, dictation, the speech worker, the tray and the indicator, and the API key window |
 | [tests/](tests/) | Automatic tests, the 20 dictation phrases and the Phase 1 benchmark |
 | [requirements.txt](requirements.txt) | The Python libraries MWB uses, with exact versions and checksums; installed only into `.venv` |
@@ -104,6 +107,31 @@ Where it keeps things: settings in `%APPDATA%\MWB\config.toml` (tray menu, Setti
 | Qwen3.5 2B, 4B and the 4B's vision file | `%USERPROFILE%\Tools\llamacpp\models`, also listed in LM Studio |
 | whisper small and large-v3-turbo | `%LOCALAPPDATA%\MWB\models` |
 | Parakeet | the Hugging Face cache, `%USERPROFILE%\.cache\huggingface\hub` |
+
+## Linux
+
+MWB runs on Linux too, from the same code: where Windows and Linux differ, `mwb/osapi.py` picks `winapi.py` or `linuxapi.py`. It needs an **X11 session** (XFCE is one); Wayland doesn't let apps read keys or paste for you.
+
+**Set up once:** `tools/setup_linux.sh` (add `--autostart` to start MWB when you log in). It downloads nothing: it checks for the system's own tools and creates `.venv` from the system Python with its packages (`--system-site-packages`): Pillow 12.3.0, PyGObject for the tray and the keyring, and Tk. If something is missing, it prints the `apt install` line. Then `./set-api-key.sh`, then `./start-mwb.sh`.
+
+| What | On Linux |
+|---|---|
+| Settings | `~/.config/MWB/config.toml`, over `mwb/config/default.toml` and `mwb/config/linux.toml` |
+| Data, logs, models | `~/.local/share/MWB` |
+| Groq key | The desktop keyring (Secret Service: GNOME Keyring), as `MWB/api-key/groq` |
+| Shortcuts | `XGrabKey`; Caps Lock and Alt double taps read with `XQueryKeymap`. No keyboard hook |
+| Paste and typing | `xclip` for the clipboard, XTest for Ctrl+V (Ctrl+Shift+V in terminals), `xdotool` to type |
+| Indicator | An X11 window with per-pixel transparency (needs the compositor, on by default in XFCE), never focused |
+| Tray | GTK AppIndicator in the panel; notifications through `notify-send` |
+| Mic and call audio | PipeWire's `pw-record` at 48 kHz; the "them" lane records the speakers' monitor |
+| Calls found | PipeWire's running mic streams (`pw-dump`), every 5 s |
+| Speech | Parakeet in MWA's environment, `~/Documents/Projects/MWA/addon/parakeet/.venv` |
+| Meetings | MWA's `whisper-cli` with `ggml-base.en.bin` (English). Put `ggml-small.bin` in `~/.local/share/MWB/models` and set `whisper_model` and `language = "auto"` for Hindi |
+| Local fallback | `llama-server` in `~/Tools/llamacpp` (or on PATH): not on this laptop yet |
+| Not on Linux | Outlook (calendar names, drafts, email); the "cursor in a text box" check, so a double tap always writes and questions start with "MWB, ..." |
+| Crash clean-up | The core runs in its own process group; the watchdog ends what is left in it after a crash |
+
+Tests: `.venv/bin/python -m unittest discover -s tests -t .`. `tests/test_linux.py` covers the Linux parts; `tests/test_paste_linux.py` pastes into its own window and skips when it can't come to the front (don't run it while typing).
 
 ## Published pages (private until shared)
 

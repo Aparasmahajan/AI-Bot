@@ -13,7 +13,7 @@ Once the model is loaded and warm, it prints one line, {"port": N}, and serves o
     POST /shutdown    -> the process exits
 
 Every request needs the X-MWB-Token header. Nothing heard is logged: only lengths and timings."""
-import argparse, ctypes, ctypes.wintypes as wt, io, json, os, sys, threading, time, wave
+import argparse, ctypes, io, json, os, sys, threading, time, wave
 from email.parser import BytesParser
 from email.policy import HTTP
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -36,28 +36,56 @@ def log(msg):
         pass
 
 
-class PMC(ctypes.Structure):
-    _fields_ = [('cb', wt.DWORD), ('PageFaultCount', wt.DWORD), ('PeakWorkingSetSize', ctypes.c_size_t),
-                ('WorkingSetSize', ctypes.c_size_t), ('QuotaPeakPagedPoolUsage', ctypes.c_size_t),
-                ('QuotaPagedPoolUsage', ctypes.c_size_t), ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t),
-                ('QuotaNonPagedPoolUsage', ctypes.c_size_t), ('PagefileUsage', ctypes.c_size_t),
-                ('PeakPagefileUsage', ctypes.c_size_t)]
+WINDOWS = sys.platform == 'win32'
 
+if WINDOWS:
+    import ctypes.wintypes as wt
 
-_k32 = ctypes.WinDLL('kernel32', use_last_error=True)
-_k32.GetCurrentProcess.restype = wt.HANDLE
-_k32.OpenProcess.restype = wt.HANDLE
-_k32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
-_k32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
-_psapi = ctypes.WinDLL('psapi')
-_psapi.GetProcessMemoryInfo.argtypes = [wt.HANDLE, ctypes.POINTER(PMC), wt.DWORD]
+    class PMC(ctypes.Structure):
+        _fields_ = [('cb', wt.DWORD), ('PageFaultCount', wt.DWORD), ('PeakWorkingSetSize', ctypes.c_size_t),
+                    ('WorkingSetSize', ctypes.c_size_t), ('QuotaPeakPagedPoolUsage', ctypes.c_size_t),
+                    ('QuotaPagedPoolUsage', ctypes.c_size_t), ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t),
+                    ('QuotaNonPagedPoolUsage', ctypes.c_size_t), ('PagefileUsage', ctypes.c_size_t),
+                    ('PeakPagefileUsage', ctypes.c_size_t)]
+
+    _k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    _k32.GetCurrentProcess.restype = wt.HANDLE
+    _k32.OpenProcess.restype = wt.HANDLE
+    _k32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+    _k32.WaitForSingleObject.argtypes = [wt.HANDLE, wt.DWORD]
+    _psapi = ctypes.WinDLL('psapi')
+    _psapi.GetProcessMemoryInfo.argtypes = [wt.HANDLE, ctypes.POINTER(PMC), wt.DWORD]
 
 
 def private_mb():
+    if not WINDOWS:                         # Linux: anonymous resident memory plus swap, from /proc
+        vals = {}
+        with open('/proc/self/status') as f:
+            for line in f:
+                k, _, v = line.partition(':')
+                if k in ('RssAnon', 'VmSwap'):
+                    vals[k] = int(v.split()[0])
+        return round(sum(vals.values()) / 1024)
     c = PMC()
     c.cb = ctypes.sizeof(PMC)
     _psapi.GetProcessMemoryInfo(_k32.GetCurrentProcess(), ctypes.byref(c), c.cb)
     return round(c.PagefileUsage / 2 ** 20)
+
+
+def parent_gone(parent, handle):
+    if not parent:
+        return False
+    if WINDOWS:
+        return bool(handle) and _k32.WaitForSingleObject(handle, 0) == 0
+    if os.getppid() != parent:              # the core ended and we were handed to init
+        return True
+    try:
+        os.kill(parent, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass
+    return False
 
 
 def load_model(threads, arena):
@@ -192,9 +220,9 @@ def make_handler(worker, stop):
 
 def watchdog(worker, parent, stop):
     """End when idle too long, or when the core that started us is gone (so a crash never leaves 1 GB behind)."""
-    handle = _k32.OpenProcess(0x00100000, False, parent) if parent else None     # SYNCHRONIZE
+    handle = _k32.OpenProcess(0x00100000, False, parent) if parent and WINDOWS else None     # SYNCHRONIZE
     while not stop.wait(5):
-        if handle and _k32.WaitForSingleObject(handle, 0) == 0:
+        if parent_gone(parent, handle):
             log('the core has exited; stopping')
             break
         if not worker.lock.locked() and time.monotonic() - worker.last_used > worker.idle_s:

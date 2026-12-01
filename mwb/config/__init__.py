@@ -1,11 +1,19 @@
 """Settings (design §16.3): the built-in default.toml here, overridden by %APPDATA%\\MWB\\config.toml.
-Also the folders MWB keeps its data in (§14)."""
-import os, re, tomllib
+Also the folders MWB keeps its data in (§14).
+
+On Linux, linux.toml (this laptop's paths and program names) is read after default.toml, your settings are in
+~/.config/MWB/config.toml and MWB's data in ~/.local/share/MWB."""
+import os, re, sys, tomllib
 from pathlib import Path
 
 HERE = Path(__file__).parent
-APPDATA = Path(os.environ.get('APPDATA', Path.home())) / 'MWB'
-LOCAL = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'MWB'
+WINDOWS = sys.platform == 'win32'
+if WINDOWS:
+    APPDATA = Path(os.environ.get('APPDATA', Path.home())) / 'MWB'
+    LOCAL = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'MWB'
+else:
+    APPDATA = Path(os.environ.get('XDG_CONFIG_HOME') or Path.home() / '.config') / 'MWB'
+    LOCAL = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local' / 'share') / 'MWB'
 USER_FILE = APPDATA / 'config.toml'
 
 
@@ -19,6 +27,9 @@ def load():
     """The settings as nested dicts. A broken user file is reported, not fatal: the defaults still run."""
     with open(HERE / 'default.toml', 'rb') as f:
         cfg = tomllib.load(f)
+    if not WINDOWS:
+        with open(HERE / 'linux.toml', 'rb') as f:
+            _merge(cfg, tomllib.load(f))
     problem, yours = None, {}
     if USER_FILE.exists():
         try:
@@ -79,6 +90,13 @@ _COMMENT = re.compile(r'''^\s*[\w-]+\s*=\s*(?:'[^']*'|"(?:[^"\\]|\\.)*"|\[[^\]#]
 
 
 def path(text):
+    """A path from the settings. On Linux, ~ and $HOME work, and Windows' %USERPROFILE%, %APPDATA% and %LOCALAPPDATA%
+    are read as their Linux places, so a settings file brought over from Windows still points somewhere sensible."""
+    if not WINDOWS:
+        for var, where in (('%USERPROFILE%', Path.home()), ('%LOCALAPPDATA%', LOCAL.parent),
+                           ('%APPDATA%', APPDATA.parent)):
+            text = text.replace(var, str(where))
+        text = os.path.expanduser(text.replace('\\', '/'))
     return Path(os.path.expandvars(text))
 
 

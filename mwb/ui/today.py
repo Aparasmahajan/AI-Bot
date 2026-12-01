@@ -146,7 +146,8 @@ class TodayPage:
         return f'http://127.0.0.1:{self.server.server_address[1]}{path}?t={self.token}'
 
     def open(self, path='/'):
-        os.startfile(self.url(path))
+        from mwb import osapi
+        osapi.open_path(self.url(path))
 
     def _start(self):
         page = self

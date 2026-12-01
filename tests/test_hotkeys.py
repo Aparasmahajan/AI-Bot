@@ -2,7 +2,7 @@
 import unittest
 from unittest import mock
 
-from mwb import hotkeys, winapi
+from mwb import hotkeys, osapi as winapi
 
 
 class FakeKeys:
@@ -33,7 +33,8 @@ def count(timeline, vk=winapi.VK_MENU, others=(), until=3.0):
     keys = FakeKeys(vk, timeline, others)
     w = hotkeys.TapWatcher('test', vk)
     hits = 0
-    with mock.patch.object(winapi.user32, 'GetAsyncKeyState', side_effect=keys.state):
+    state = lambda v: (keys.state(v) < 0, False)
+    with mock.patch.object(hotkeys.winapi, 'key_state', side_effect=state):
         t = 0.0
         while t < until:
             keys.now = t

@@ -127,12 +127,12 @@ class Activity(unittest.TestCase):
         w = ActivityWatch(store, cfg)
         self.addCleanup(store.close)
         t = D(2026, 10, 5, 10)
-        with mock.patch.object(activity.winapi, 'foreground_app', return_value=(1, 'Code.exe')), \
+        with mock.patch.object(activity.osapi, 'foreground_app', return_value=(1, 'Code.exe')), \
                 mock.patch.object(activity, '_title', return_value='a.py - MWB - Visual Studio Code'), \
                 mock.patch.object(activity, 'idle_seconds', return_value=1):
             for i in range(60):
                 w.sample(t + datetime.timedelta(seconds=10 * i))
-        with mock.patch.object(activity.winapi, 'foreground_app', return_value=(1, 'Code.exe')), \
+        with mock.patch.object(activity.osapi, 'foreground_app', return_value=(1, 'Code.exe')), \
                 mock.patch.object(activity, 'idle_seconds', return_value=310):
             w.sample(t + datetime.timedelta(seconds=600))
         w.flush()

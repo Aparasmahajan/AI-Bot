@@ -4,12 +4,12 @@ focus, so whatever you type in your call app keeps going there; you answer with 
 
 Results (answers, drafts, rewrites) are not Tk windows: they open in the indicator's place, above the pill
 (ui/indicator.py), the way Wispr Flow keeps everything in its bar."""
-import ctypes, logging, queue, threading
+import ctypes, logging, queue, sys, threading
 
 log = logging.getLogger('mwb.cards')
 SHEET, PAPER, INK, INK_2, INK_3, RULE = '#FFFFFF', '#F3F5F8', '#0E1726', '#465267', '#66738A', '#D3D9E3'
 COBALT, SIGNAL, AMBER = '#2148C9', '#CF3F0A', '#946000'
-FONT = 'Segoe UI'
+FONT = 'Segoe UI' if sys.platform == 'win32' else 'DejaVu Sans'
 ASK_TIMEOUT_S = 120             # no answer means "not this one"
 
 
@@ -95,16 +95,31 @@ class Cards:
             ttk.Label(body, text=personal_note, style='Note.TLabel', wraplength=360).pack(anchor='w', pady=(4, 0))
         row = ttk.Frame(body, style='Card.TFrame')
         row.pack(anchor='e', pady=(12, 0))
-        ttk.Button(row, text=f'Never for {call.name[:20]}', style='Plain.TButton',
+        # takefocus=False: a click must not move the keyboard focus to the card (on Linux, Tk would)
+        ttk.Button(row, text=f'Never for {call.name[:20]}', style='Plain.TButton', takefocus=False,
                    command=lambda: reply('never')).pack(side='left', padx=(0, 6))
-        ttk.Button(row, text='Not this one', style='Plain.TButton', command=lambda: reply('skip')).pack(side='left',
-                                                                                                       padx=(0, 6))
-        ttk.Button(row, text='Record', style='Go.TButton', command=lambda: reply('record')).pack(side='left')
+        ttk.Button(row, text='Not this one', style='Plain.TButton', takefocus=False,
+                   command=lambda: reply('skip')).pack(side='left', padx=(0, 6))
+        ttk.Button(row, text='Record', style='Go.TButton', takefocus=False,
+                   command=lambda: reply('record')).pack(side='left')
         win.update_idletasks()
+        w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+        if sys.platform != 'win32':
+            # bottom right of the screen you're working on, above any panel. The window manager doesn't manage an
+            # override-redirect window, so showing it doesn't move the focus from your call app.
+            from mwb import osapi
+            try:
+                _, _, right, bottom = osapi.work_area()
+            except OSError:
+                right, bottom = win.winfo_screenwidth(), win.winfo_screenheight()
+            win.geometry(f'+{right - w - 16}+{bottom - h - 16}')
+            win.deiconify()
+            win.lift()
+            win.after(ASK_TIMEOUT_S * 1000, lambda: reply('skip'))
+            return
         # bottom right, above the taskbar: the work area, from Windows
         rect = (ctypes.c_long * 4)()
         ctypes.windll.user32.SystemParametersInfoW(0x30, 0, rect, 0)          # SPI_GETWORKAREA
-        w, h = win.winfo_reqwidth(), win.winfo_reqheight()
         win.geometry(f'+{rect[2] - w - 16}+{rect[3] - h - 16}')
         hwnd = int(win.wm_frame(), 16)
         ex = ctypes.windll.user32.GetWindowLongW(hwnd, -20)

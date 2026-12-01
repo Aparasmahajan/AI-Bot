@@ -1,6 +1,6 @@
 # TODO
 
-This is the live status of the MWB proof of concept, last updated on 16 October 2026 (Phases 4 and 5 built). The design document has the full detail: §17 is the plan and §19 the decisions.
+This is the live status of the MWB proof of concept, last updated on 24 November 2026 (Linux: first real run). The design document has the full detail: §17 is the plan and §19 the decisions.
 
 ## Now: things only you can do
 
@@ -31,6 +31,31 @@ This is the live status of the MWB proof of concept, last updated on 16 October 
   - [x] May work text (emails, notes, code) go to Groq? You said yes: "it can go, no worries" (13 Oct).
 - [ ] Optional: ask IT for a second 16 GB DDR4-3200 memory stick. Two sticks make the local models about twice as fast.
 - [ ] Make the GitHub repository private, as you said you would on 13 Oct. Don't push the docs until then; see the note at the end.
+
+## Linux (built 23 Nov 2026, on the Kali XFCE laptop)
+
+MWB runs on Linux in an X11 session; README.md, "Linux", has the details. Built and checked: the Linux layer
+(`mwb/linuxapi.py`, picked by `mwb/osapi.py`), the X11 indicator, the GTK tray, the keyring, PipeWire mic and speaker
+capture, call detection from PipeWire, the speech worker in MWA's Parakeet environment, whisper-cli, the watchdog's
+crash clean-up, and `tools/setup_linux.sh`. 98 tests pass on Linux (1 skip: the Windows paste test). Windows code
+paths are unchanged in behaviour but have not been re-run on Windows since the split.
+
+24 Nov: set up and started for real (`tools/setup_linux.sh`, `./start-mwb.sh`); setup chose E2. Found and fixed:
+the indicator was invisible while idle (drawn before its window was mapped; it now also redraws on Expose), the
+indicator's event reading crashed once events arrived (two XEvent types), and the paste test never recognised its own
+window (it compared the window manager's frame). Idle CPU went from 5 % to 3 % of one core (one keyboard read per tick,
+Caps Lock read four times a second, the governor's CPU sample once a second). Measured: a bare 15 ms loop with one
+keyboard read is 1.9 %. The core is 80 MB RSS with GTK loaded; the speech worker 1.1 GB.
+
+- [x] Run `tools/setup_linux.sh` and `./start-mwb.sh` (24 Nov).
+- [ ] Run `./set-api-key.sh`: no Groq key is in the keyring yet, so answers, drafts and the journal's prose wait.
+- [ ] Dictate with your own voice: only a test tone could be checked here (no speech recording is on the laptop).
+- [x] `tests.test_paste_linux`: passes (24 Nov): Unicode and Hindi text pasted, clipboard put back, typing works.
+- [ ] Later, if idle CPU matters on battery: read keys from XInput2 raw events instead of every 15 ms.
+- [ ] On Windows, run the test suite once to confirm the split (indicator, credentials, hotkeys) changed nothing.
+- [ ] Decide: download whisper small (466 MB) for Hindi and Hinglish meetings on Linux? Until then, English only.
+- [ ] Decide: llama.cpp and the Qwen models (about 3.7 GB) on Linux, for answers without the internet?
+- [ ] Later: a Linux "cursor in a text box" check (AT-SPI), and the design document's Linux notes.
 
 ## Phase 0: tests on this laptop, about 3 days (started 12 Oct)
 

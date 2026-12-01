@@ -53,7 +53,12 @@ Prepared 12 October 2026.
 37. [All things done?](#37-all-things-done)
 38. [Committed; what next? And Claude never commits](#38-committed-what-next-and-claude-never-commits)
 39. [How to run MWB](#39-how-to-run-mwb)
-40. [Glossary](#40-glossary)
+40. [MWB on this Linux laptop](#40-mwb-on-this-linux-laptop)
+41. [Run the setup, start it, and test it yourself](#41-run-the-setup-start-it-and-test-it-yourself)
+42. [How to launch MWB on Linux, and all the shortcuts](#42-how-to-launch-mwb-on-linux-and-all-the-shortcuts)
+43. [Which local models to download for coding and every day](#43-which-local-models-to-download-for-coding-and-every-day)
+44. [Is anything pending, or is everything built?](#44-is-anything-pending-or-is-everything-built)
+45. [Glossary](#45-glossary)
 
 ---
 
@@ -2204,7 +2209,221 @@ The full list of keys is in README.md, "Using MWB".
 
 ---
 
-## 40. Glossary
+## 40. MWB on this Linux laptop
+
+**Your question**
+
+> make it work for linux device this laptop
+
+**My answer**
+
+Done: MWB now runs on this Linux laptop (Kali, XFCE desktop) as well as on Windows. The same code runs on both; where Windows and Linux do things differently, MWB picks the right way by itself. Nothing was downloaded: everything it needs was already on the laptop.
+
+**Set it up (once)**
+
+1. Open a terminal in the AI-Bot folder.
+2. Run `tools/setup_linux.sh`. It checks that the tools MWB needs are installed and creates MWB's Python environment (`.venv`) from the laptop's own Python. Add `--autostart` if you want MWB to start every time you log in.
+3. Run `./set-api-key.sh` and paste your Groq key. It is checked with Groq, then kept in the desktop keyring (Linux's version of Credential Manager), never in a file.
+
+**Run it**
+
+`./start-mwb.sh`. MWB goes to the panel at the top of the screen (its round blue icon), and the keys are the same as on Windows: double-tap Caps Lock to talk, Ctrl+Alt+J for the Today page, Ctrl+Alt+Shift+W to quit. The first time, the setup screen asks how hard MWB may work; this laptop is the same kind as your Windows one (16 GB on one memory stick), so Balanced (E2) is suggested.
+
+**What is different on Linux**
+
+| On Windows | On this Linux laptop |
+|---|---|
+| `Start MWB.cmd`, `Set API key.cmd` | `./start-mwb.sh`, `./set-api-key.sh` |
+| Settings in `%APPDATA%\MWB\config.toml` | `~/.config/MWB/config.toml` |
+| Data and logs in `%LOCALAPPDATA%\MWB` | `~/.local/share/MWB` |
+| Groq key in Credential Manager | The desktop keyring ("Passwords and Keys") |
+| Speech engine from AI-App | The same Parakeet engine, from the MWA project's folder |
+| Meetings with whisper small (English and Hindi) | whisper base, **English only**, until you choose to download whisper small (466 MB) |
+| Calls found from Windows' microphone list | Calls found from PipeWire, Linux's sound system |
+| Recycle Bin | Trash |
+| Classic Outlook for meeting names and the calendar | Not available: Outlook doesn't run on Linux |
+| "Is the cursor in a text box?" decides write or answer | Not available yet: a double tap always writes. Start with "MWB, ..." to ask a question |
+| In a terminal, paste is Ctrl+V | In a terminal, MWB uses Ctrl+Shift+V (Ctrl+C there would stop a program) |
+
+**What I checked on this laptop**
+
+- All 98 automatic tests pass (3 skip, see below).
+- The whole app ran: all ten shortcuts were taken without a clash with XFCE's, the speech engine loaded in 2.7 s, and quitting left nothing running.
+- After a pretend crash, the watchdog started MWB again and also ended the speech engine the crashed copy had left, so no memory is wasted.
+- The indicator, a result panel, the tray icon, the microphone, recording what the speakers play, whisper, the keyring (with a fake key) and the clipboard all work.
+
+**What still needs you**
+
+1. **Your voice.** I could check the speech engine only with a test tone: there is no voice on the laptop to test with. Try a real dictation.
+2. **The paste test.** It runs only when its small window can come to the front, and Brave was full screen. Take Brave out of full screen and run `.venv/bin/python -m unittest tests.test_paste_linux`.
+3. **Two downloads, if you want them** (I didn't download anything): whisper small (466 MB) for Hindi and Hinglish in meetings, and llama.cpp with the Qwen models (about 3.7 GB) for answers when Groq can't be reached. Without llama.cpp, MWB still works whenever the internet does.
+
+**One limit:** MWB needs an X11 session, which XFCE is. On Wayland (the default on some other Linux desktops), Linux doesn't let apps read keys or paste for you, so MWB can't work there.
+
+*Update (24 Nov):* the paste test didn't skip because of Brave. It was comparing the wrong window number. Now fixed, it passes; see section 41, which also covers two indicator bugs found by running MWB for real.
+
+---
+
+## 41. Run the setup, start it, and test it yourself
+
+**Your question**
+
+> run the setup and start it and test yourself too
+
+**My answer**
+
+Done. MWB is running on this laptop now: its icon is in the panel and the small capsule sits at the bottom centre of the screen. Running it for real found three bugs that the earlier tests had missed. All three are fixed.
+
+**What I ran**
+
+1. `tools/setup_linux.sh`: every tool MWB needs was already installed, and `.venv` was already there.
+2. `./start-mwb.sh`: MWB started, the speech engine was ready in 1.7 s, and the setup screen opened once. It is now set to Balanced (E2).
+
+**What I tested, and what happened**
+
+| Test | Result |
+|---|---|
+| All automatic tests | 98 pass. One skips: the Windows-only paste test |
+| The tray icon | Registered with the panel |
+| A real shortcut: Ctrl+Alt+P twice | MWB paused, then resumed. The key went to MWB, not to the window in front |
+| Pasting into a test window | Text with accents and Hindi arrived, your clipboard was put back, and typing works too |
+| Clean stop and restart | Nothing was left running |
+| Memory while idle | The core uses 80 MB and the speech engine 1.1 GB (it exits after 15 idle minutes) |
+
+**The three bugs, now fixed**
+
+1. **The indicator was invisible while idle.** MWB drew it before X had put its window on screen, and X throws away drawing done before that. While idle the picture never changes, so nothing redrew it. Now the window goes on screen first, and MWB redraws whenever X says it needs to.
+2. **The indicator's mouse handling crashed** as soon as the first event arrived. Two parts of MWB described X's events in two different ways, and the check was strict about which one it got. The watchdog did its job: it restarted MWB four times, then stopped and showed a warning, as designed. Both descriptions are now accepted.
+3. **The paste test never ran.** Earlier it skipped, and I blamed Brave being full screen. The real cause: the test compared the wrong window number. It took the window manager's frame (the title bar and border) instead of the window itself.
+
+**One improvement:** idle MWB used 5 % of one CPU core. It now uses 3 %. It reads the keyboard once per check instead of twice, reads the Caps Lock light four times a second instead of 66 times, and the performance governor reads the CPU load once a second. Most of what remains comes from checking the keys every 15 ms, which is how MWB catches double taps without a keyboard hook. A loop that does only that already uses 1.9 %.
+
+**What still needs you**
+
+- **Your Groq key.** None is saved on this laptop yet. Run `./set-api-key.sh` and paste it. Until then, dictation works, but answers, drafts and the journal's sentences wait.
+- **Your voice.** There is no recording of speech on this laptop to test with: the only sound files are bells and music. Double-tap Caps Lock, say a sentence, and double-tap again.
+
+---
+
+## 42. How to launch MWB on Linux, and all the shortcuts
+
+**Your question**
+
+> tell me how  to launch app and all shortcuts
+
+**My answer**
+
+**Launch it.** Open a terminal in the AI-Bot folder and run `./start-mwb.sh`. MWB's icon appears in the panel and the small capsule at the bottom centre of the screen. If it's already running, a second start does nothing. To start it every time you log in, run `tools/setup_linux.sh --autostart` once. To quit, press Ctrl+Alt+Shift+W or use the tray menu's "Quit MWB". The first time, also run `./set-api-key.sh` to save your Groq key.
+
+**Talking**
+
+| Keys | What happens |
+|---|---|
+| Double-tap **Caps Lock**, talk, then pause 2 s or double-tap again | Types what you said where your cursor is. Caps Lock stays as it was |
+| Hold **Ctrl+Alt+Space**, talk, let go | The same, push-to-talk |
+| **Esc** while it listens | Cancels; nothing is typed |
+| Double-tap Caps Lock and start with "MWB, ..." | Answers your question in a panel above the indicator (on Linux, the "MWB, ..." start is how it knows you're asking) |
+
+**Working with selected text** (these need your Groq key)
+
+| Keys | What happens |
+|---|---|
+| Select an email, press **Ctrl+Alt+E** | Explains it. Hold the keys and speak to draft a reply, which you can Insert. Linux has no Outlook, so there's no "Open as Outlook draft" |
+| Select code, press **Ctrl+Alt+K** | Explains it. Hold and describe code to have it written at the cursor |
+| Select text, hold **Ctrl+Alt+R** and say "shorter" or "more formal" | Rewrites it; Replace puts it back |
+
+**Meetings and the journal**
+
+| Keys | What happens |
+|---|---|
+| **Ctrl+Alt+M** | Starts or stops recording a call by hand. Calls in Meet, Zoom, Teams and others are found by themselves, and MWB asks first |
+| **Ctrl+Alt+J** | Opens the Today page in your browser |
+| Hold **Ctrl+Alt+N** and speak | A voice note for today's journal |
+| **Ctrl+Alt+Shift+J** | Writes today's journal now (it also writes itself at 18:30) |
+
+**MWB itself**
+
+| Keys | What happens |
+|---|---|
+| Double-tap **Alt** | Shows or hides the indicator |
+| **Ctrl+Alt+P** | Pauses or resumes MWB |
+| **Ctrl+Alt+Shift+W** | Quits MWB |
+
+You can change any shortcut in `~/.config/MWB/config.toml` (or the tray menu's "Settings…"), under `[hotkeys]`. Clicking the tray icon opens the same actions as a menu.
+
+---
+
+## 43. Which local models to download for coding and every day
+
+**Your question**
+
+> download a best coding and day to day model too locally suggest best then we will choose
+
+**My answer**
+
+Nothing is downloaded yet; you choose first. The laptop had no models and no llama.cpp (I searched the whole disk); 38 GB of disk is free.
+
+**What matters on this laptop.** A local model writes each word by reading all of its numbers from memory, and this laptop has one memory stick (25.6 GB/s at most). So the size of the file sets the speed. Measured on your Windows laptop, which has the same chip and memory: Qwen3.5 2B writes 10.3 tokens (pieces of words) per second, Qwen3.5 4B 3.6 (*measured*, 12 Oct). In MWB's ten-prompt check, 2B passed 3 of 5 and 4B 4 of 5. Anything bigger is too slow to wait for.
+
+| Option | File | Speed here | Notes |
+|---|---|---|---|
+| **Qwen3.5 2B** (every day) | 1.25 GB | 10.3 tokens/s (*measured on the Windows twin*) | Already what MWB is built and checked for |
+| **Qwen3.5 4B** (code, journal) | 2.42 GB | 3.6 tokens/s (*measured on the Windows twin*) | Already MWB's choice for code |
+| Qwen3.5 9B | about 5.5 GB | about 1.5 tokens/s (*estimate*) | Smarter, but a 300-word answer takes about 4 minutes; uses about 6 GB of memory |
+| Gemma 4 E4B (Google) | 5.4 GB | about 3 tokens/s (*estimate*) | Newer; uses twice the memory of Qwen 4B; MWB's prompts are not checked against it |
+| Qwen2.5-Coder 7B | about 4.7 GB | about 2 tokens/s (*estimate*) | An older code specialist, best at autocomplete, which MWB doesn't do |
+
+**My suggestion:** Qwen3.5 2B for every day and Qwen3.5 4B for code, as on Windows (3.7 GB together). They are the best that are quick enough here, and MWB's prompts are already checked against them. Groq stays first; these answer only when Groq can't be reached, and they leave memory after 5 idle minutes.
+
+**The engine, llama.cpp:** Kali has it as a signed package (`sudo apt install llama.cpp-tools`, version 0.7.0). It must be new enough for Qwen3.5; if it isn't, the official build from GitHub is the fallback.
+
+---
+
+## 44. Is anything pending, or is everything built?
+
+**Your question**
+
+> is there sth pending or developed each and every thing
+
+**My answer** (1 December 2026)
+
+**All the code that was planned is built.** Phases 1 to 5 are built and tested, and so is the Linux version. Today on this laptop: 98 tests pass, 1 skipped (the Windows-only paste test). What's still open is mostly trying MWB for real, a few decisions, and three small features that were left out on purpose.
+
+**1. Things only you can do (most important)**
+- **Save the Groq key on Linux:** run `./set-api-key.sh`. I checked: no key is saved yet. Until you do, answers, drafts and the journal's summary can't work, because there is no local model on this laptop either.
+- **Dictate with your own voice** in your apps, and tell me which words come out wrong or where the paste fails.
+- **Use MWB for a week.** Most pass checks need your real days: 95 % of calls found, 80 % of meeting labels matching yours, journal totals adding up.
+- **Ask IT or your manager** whether MWB may record calls with colleagues. Until they answer, choose "Not this one" on work calls.
+- **Make the GitHub repository private.** It is still **public** (I checked), and `main` now has the docs that name your laptop and the company's security tools.
+
+**2. Decisions waiting for you**
+- Work email in the journal: add it to classic Outlook, ask for a Microsoft Graph sign-in, or leave it out (as now).
+- Linux: download whisper small (466 MB) for Hindi and Hinglish meetings? Until then, meetings on Linux are English only.
+- Linux: install llama.cpp and Qwen3.5 2B and 4B (about 3.7 GB) so MWB still answers without internet? See answer 43.
+- Optional: your manager's email, and a second memory stick.
+
+**3. Tests that need you (Windows)**
+- P0-1: a 10-minute recording during a real call.
+- P0-5: `--watch` left open during calls.
+- P0-7: read 20 sentences in your own voice.
+- P0-4 local half: needs about 3.5 GB free for 15 minutes, then a 10-minute blind review.
+- The whole test suite on Windows once, to confirm the Linux changes broke nothing there.
+
+**4. Not built yet (left out on purpose, or later)**
+- The weekly journal summary. It was a "could" in the design.
+- Model downloads from the setup screen. They need your yes each time.
+- Telling the voices of other speakers apart, and the night second pass. They need models this laptop doesn't have.
+- Editing shortcuts in the Settings window. For now you edit them in the settings file.
+- Finding meeting tabs that are not in front in the browser.
+- Linux only: the "is the cursor in a text box" check, and quieter key reading to save battery.
+
+**5. Housekeeping**
+- About 50 changed files (the Linux work) are not committed yet. Tell me when you want them committed.
+- `TODO.md` was last updated on 24 November and still matches the code.
+
+---
+
+## 45. Glossary
 
 | Term | Meaning |
 |---|---|
@@ -2213,6 +2432,10 @@ The full list of keys is in README.md, "Using MWB".
 | Runtime | The program that runs a model: onnxruntime, whisper.cpp, llama.cpp |
 | ASR | Automatic speech recognition: speech in, text out |
 | LLM | Large language model: reads and writes text |
+| X11 | The older of Linux's two ways of drawing windows; XFCE uses it, and MWB needs it |
+| Wayland | The newer way; it doesn't let apps read keys or paste into other apps, so MWB can't run there |
+| PipeWire | Linux's sound system; MWB uses it for the mic, for recording the speakers and to see which app uses the mic |
+| Keyring | Linux's locked store for passwords and keys, opened when you log in; Credential Manager on Windows |
 | Token | A piece of a word, about three quarters of a word on average |
 | Tokens per second | How fast a language model writes |
 | WER | Word error rate: the share of words that come out wrong |

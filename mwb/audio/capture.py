@@ -2,13 +2,78 @@
 so Windows' "microphone in use" mark shows exactly when MWB listens. Audio stays in memory and is never saved.
 
 Windows shares the mic at its own rate and channel count (48 kHz and 4 channels on this laptop); the core keeps one
-channel and leaves the conversion to 16 kHz to the speech worker, which has numpy."""
-import io, threading, time, wave
+channel and leaves the conversion to 16 kHz to the speech worker, which has numpy.
+
+On Linux, PipeWire's pw-record is started for as long as the mic is open (so the desktop's "mic in use" mark is just
+as honest) and sends 48 kHz mono on a pipe: it writes in 4 KB blocks, which at 48 kHz is every 43 ms, close to
+Windows' 32 ms packets. PwSource(monitor=True) records what the speakers play instead, for a call's "them" lane."""
+import io, os, shutil, subprocess, sys, threading, time, wave
 from array import array
 
-import pyaudiowpatch as pyaudio
+if sys.platform == 'win32':
+    import pyaudiowpatch as pyaudio
 
 PACKET_S = 0.032
+PW_RATE = 48000
+
+
+class PwSource:
+    """PipeWire through pw-record: the default mic, or (monitor=True) what the default speakers play. start(callback)
+    runs callback(samples: array('h'), mono) on a reader thread, like the other sources."""
+
+    def __init__(self, monitor=False, rate=PW_RATE):
+        self.monitor, self.rate = monitor, rate
+        self.proc, self.thread = None, None
+        self.device_name = 'speakers (PipeWire)' if monitor else 'default mic (PipeWire)'
+
+    def rate_of(self):
+        return self.rate
+
+    def start(self, callback):
+        exe = shutil.which('pw-record')
+        if not exe:
+            raise OSError('pw-record (PipeWire) is not installed')
+        props = '{ application.name = "MWB" node.name = "mwb-%s" %s}' % (
+            'speakers' if self.monitor else 'mic', 'stream.capture.sink = true ' if self.monitor else '')
+        self.proc = proc = subprocess.Popen([exe, '--raw', '--rate', str(self.rate), '--channels', '1', '--format',
+                                             's16', '-P', props, '-'], stdin=subprocess.DEVNULL,
+                                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        from mwb import osapi
+        osapi.end_with_me(proc)
+
+        def run():
+            fd, rest = proc.stdout.fileno(), b''
+            while True:
+                try:
+                    data = os.read(fd, 65536)
+                except OSError:
+                    break
+                if not data:
+                    break
+                data, rest = rest + data, b''
+                if len(data) % 2:
+                    data, rest = data[:-1], data[-1:]
+                if data:
+                    callback(array('h', data))
+
+        self.thread = threading.Thread(target=run, daemon=True, name='pw-record')
+        self.thread.start()
+        return self.rate
+
+    def stop(self):
+        p, self.proc = self.proc, None
+        if p and p.poll() is None:
+            p.terminate()
+            try:
+                p.wait(2)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        if self.thread:
+            self.thread.join(1)
+            self.thread = None
+
+    def close(self):
+        self.stop()
 
 
 class Mic:
@@ -97,6 +162,12 @@ class FileSource:
 
     def close(self):
         self.stop()
+
+
+if sys.platform != 'win32':
+    class Mic(PwSource):                    # noqa: F811 - the default mic, through PipeWire
+        def __init__(self):
+            super().__init__(monitor=False)
 
 
 def wav_bytes(samples, rate):

@@ -12,7 +12,7 @@ whisper threads, how long the speech engine stays warm, whether meetings are tra
 local model's threads and size. A setting you set yourself in config.toml always wins over the governor."""
 import logging, os
 
-from mwb import machine, winapi
+from mwb import machine, osapi
 from mwb.sensors import system
 
 log = logging.getLogger('mwb.effort')
@@ -54,6 +54,7 @@ class Governor:
         self.levels = {}
         self.why = ''
         self.next = 0.0
+        self.next_cpu = 0.0
 
     def set_choice(self, choice, cores=None):
         self.choice = choice
@@ -65,8 +66,9 @@ class Governor:
         if now >= self.next:
             self.next = now + EVERY_S
             self.update()
-        else:
+        elif now >= self.next_cpu:                  # once a second is enough to see 30 s of high load
             self.cpu.sample()
+            self.next_cpu = now + 1.0
 
     def update(self, mains=None, percent=None, strained=None):
         """Work out the levels and turn the knobs. The arguments are for tests; normally they are read here."""
@@ -74,7 +76,7 @@ class Governor:
             mains, percent = system.battery()
         if strained is None:
             self.cpu.sample()
-            strained = self.cpu.busy() or winapi.free_gb() < 2.0
+            strained = self.cpu.busy() or osapi.free_gb() < 2.0
         levels = {f: level_for(self.choice, f, mains, percent, strained) for f in machine.FEATURES}
         why = [] if self.choice['mode'] == 'fixed' else (
             (['on battery'] if not mains and self.choice['on_battery'] == 'lower' else []) +

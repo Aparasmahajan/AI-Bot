@@ -1,13 +1,13 @@
 """Today's commits from git (design §9.6, JNL-1): SHA, repository, branch, time, message, files and lines added and
 removed, from `git log` in every repository under the scan roots, plus uncommitted changes. Only commits by your
 own git email are counted. git is run without a window and nothing is changed in any repository."""
-import datetime, logging, os, re, shutil, subprocess
+import datetime, logging, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 log = logging.getLogger('mwb.git')
 SKIP = {'node_modules', '.venv', 'venv', '__pycache__', '.git', 'dist', 'build', 'target', '.idea', '.vs', 'bin',
         'obj', '.gradle', '.next', 'site-packages'}
-NO_WINDOW = 0x08000000
+NO_WINDOW = 0x08000000 if sys.platform == 'win32' else 0      # creationflags exist only on Windows
 
 
 def _git(args, cwd=None, timeout=20):

@@ -2,28 +2,30 @@
 # YAML; it is TOML because Python reads TOML without an extra library.
 #
 #   packaged  Store-app names, as Windows lists them under ...\ConsentStore\microphone
-#   exe       desktop programs, by file name
+#   exe       desktop programs, by file name (Windows' .exe names, and on Linux the program names PipeWire reports)
 #   tabs      text in a browser window title that marks a meeting tab
 #   policy    record | ask | never      personal = true: always ask, whatever the policy
 #
 # Your own choices ("Never for Slack", "always record this app") are kept in MWB's database and win over these.
 
-browsers = ["chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "opera.exe", "vivaldi.exe"]
+browsers = ["chrome.exe", "msedge.exe", "brave.exe", "firefox.exe", "opera.exe", "vivaldi.exe",
+            "chrome", "chromium", "msedge", "brave", "firefox", "firefox-esr", "opera", "vivaldi-bin"]
 # Programs that hold the mic without being a call: dictation and recorders. MWB's own process is always left out.
-not_calls = ["Wispr Flow.exe", "WisprFlow.exe", "Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe", "SoundRecorder.exe"]
+not_calls = ["Wispr Flow.exe", "WisprFlow.exe", "Microsoft.WindowsSoundRecorder_8wekyb3d8bbwe", "SoundRecorder.exe",
+             "pw-record", "parecord", "arecord", "audacity", "obs", "gnome-sound-recorder", "pavucontrol"]
 
 [[app]]
 id = "teams"
 name = "Teams"
 packaged = ["MSTeams_8wekyb3d8bbwe"]             # confirmed on this laptop (P0-5, 13 Oct 2026)
-exe = ["ms-teams.exe", "Teams.exe"]
+exe = ["ms-teams.exe", "Teams.exe", "teams-for-linux", "teams"]
 tabs = ["| Microsoft Teams"]
 policy = "record"
 
 [[app]]
 id = "zoom"
 name = "Zoom"
-exe = ["Zoom.exe"]
+exe = ["Zoom.exe", "zoom", "ZoomLauncher"]
 tabs = ["Zoom Meeting", "Zoom Workplace"]
 policy = "record"
 
@@ -36,14 +38,14 @@ policy = "record"
 [[app]]
 id = "webex"
 name = "Webex"
-exe = ["Webex.exe", "CiscoCollabHost.exe", "atmgr.exe"]
+exe = ["Webex.exe", "CiscoCollabHost.exe", "atmgr.exe", "CiscoCollabHost", "webex"]
 tabs = ["Webex"]
 policy = "record"
 
 [[app]]
 id = "slack"
 name = "Slack huddle"
-exe = ["slack.exe"]
+exe = ["slack.exe", "slack"]
 tabs = ["Huddle"]
 policy = "ask"
 

@@ -3,9 +3,12 @@ seconds and is skipped when Windows won't bring it to the front (for example whi
 
 Checks: the text arrives; your clipboard comes back afterwards; MWB's text is kept out of clipboard history;
 typing works for the type-instead list."""
-import ctypes, threading, time, tkinter as tk, unittest
+import ctypes, sys, threading, time, tkinter as tk, unittest
 
-from mwb import insert, winapi
+if sys.platform != 'win32':
+    raise unittest.SkipTest('Windows paste test (Win32 window and clipboard formats); see test_linux.py on Linux')
+
+from mwb import insert, winapi                  # noqa: E402
 
 
 class PasteWindow(unittest.TestCase):

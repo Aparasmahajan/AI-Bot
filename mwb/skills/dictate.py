@@ -9,7 +9,7 @@ finishes) or holding the push-to-talk shortcut (letting go finishes). Esc cancel
 the log holds lengths and timings only."""
 import datetime, logging, queue, threading, time
 
-from mwb import insert, winapi
+from mwb import insert, osapi
 from mwb.audio.vad import Segmenter
 from mwb.skills import cleanup
 from mwb.supervisor import WorkerError
@@ -173,7 +173,7 @@ class Dictation:
         elif final:
             if self.cfg['dictation'].get('trailing_space', True) and final[-1] in '.?!,:;':
                 final += ' '
-            into = winapi.foreground_app()[1]           # where the cursor is now, which may not be where it began
+            into = osapi.foreground_app()[1]           # where the cursor is now, which may not be where it began
             how = insert.insert(final, self.cfg['dictation']['restore_clipboard_ms'],
                                 self.cfg['dictation']['type_instead'], into)
         latency_ms = round((time.monotonic() - s.t_finish) * 1000)

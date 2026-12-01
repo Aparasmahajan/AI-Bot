@@ -1,7 +1,10 @@
 """Is the cursor in a text box? (design §9.7: a double tap writes when it is and answers when it isn't.) Asked once,
 when you start talking, through Windows UI Automation with comtypes. It reads only the kind of control that has the
-focus, never its text. A slow or odd app gives "don't know", and then MWB writes, the safe choice."""
-import logging, threading
+focus, never its text. A slow or odd app gives "don't know", and then MWB writes, the safe choice.
+
+On Linux there is no such check yet (AT-SPI would need every app's accessibility switched on), so the answer is
+always "don't know": a double tap writes, and a question starts with "MWB, ..." to be answered."""
+import logging, sys, threading
 
 log = logging.getLogger('mwb.focus')
 EDIT, DOCUMENT, COMBO = 50004, 50030, 50003
@@ -39,6 +42,8 @@ def _ask(out):
 
 def in_text_box(timeout=0.4):
     """True, False, or None when it can't tell in time."""
+    if sys.platform != 'win32':
+        return None
     out = {}
     t = threading.Thread(target=_ask, args=(out,), daemon=True, name='focus')
     t.start()

@@ -207,7 +207,8 @@ class SetupWindow:
                       wraplength=self.px(560)).pack(anchor='w', pady=(self.px(2), 0))
 
     def _api_key(self):
-        subprocess.Popen([sys.executable, '-m', 'mwb.ui.api_key'], cwd=str(config.HERE.parents[1]))
+        subprocess.Popen([sys.executable, '-m', 'mwb.ui.api_key'], cwd=str(config.HERE.parents[1]),
+                         start_new_session=sys.platform != 'win32')
 
     def save(self):
         if self.data is None:

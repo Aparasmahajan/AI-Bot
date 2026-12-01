@@ -6,6 +6,7 @@ Read `README.md` and `TODO.md` first. The design document, `docs/MWB-POC-Design.
 
 - New to AI. Explain in plain language, give the reasoning, and keep answers organised.
 - Works on a managed company laptop: HP EliteBook 840 G8, 16 GB in one stick, often only 0.5–3 GB free.
+- Also runs MWB on a Linux laptop of the same kind (i7-1185G7, 16 GB in one stick): Kali, XFCE on X11. See "Linux" below.
 
 ## Rules for this project
 
@@ -98,6 +99,16 @@ Read `README.md` and `TODO.md` first. The design document, `docs/MWB-POC-Design.
   - Model text is cleaned up before use: U+2011 hyphens become `-`.
   - Dates are worked out in code, never by the model.
 - **Tests that open the mic or start Outlook** (P0-1, P0-3, P0-7) don't run during a call. A call is on when the Teams key under `HKCU\...\ConsentStore\microphone` has `LastUsedTimeStop = 0`.
+
+## Linux
+
+- **One codebase.** OS-specific calls live in `mwb/winapi.py` and `mwb/linuxapi.py` under the same names; other modules import `mwb.osapi`, which picks one. Add new OS calls to both. Windows-only modules: `ui/indicator_win32.py`, `credentials_win.py`, `ui/tray.py`; Linux-only: `ui/indicator_x11.py`, `credentials_linux.py`, `ui/tray_gtk.py`.
+- **X11 only** (ctypes to libX11, XTest, XFixes, Xss; `xclip`, `xdotool`, PipeWire's `pw-record` and `pw-dump`). No keyboard hook here either.
+- **`.venv` on Linux** is made by `tools/setup_linux.sh` with `--system-site-packages --without-pip`: Debian's python3-pil (12.3.0), python3-gi and python3-tk. Nothing is installed from PyPI; `requirements.txt` is all `sys_platform == "win32"`.
+- **Paths:** `mwb/config/linux.toml` is read after `default.toml`. Settings in `~/.config/MWB`, data and logs in `~/.local/share/MWB`. The speech worker and whisper-cli come from the MWA project (`~/Documents/Projects/MWA/addon`).
+- **The Groq key** is in the desktop keyring (Secret Service) as `MWB/api-key/groq`; the same rules apply. Test with `MWB/selftest/...`.
+- **Tests:** `.venv/bin/python -m unittest discover -s tests -t .`. `tests/test_paste_linux.py` sends real keys only after X confirms its own window is in front; still don't run it while the user is typing. Run a test core with scratch `XDG_CONFIG_HOME`/`XDG_DATA_HOME`, and seed the machine file as chosen so the setup window doesn't take the focus.
+- **Start:** `./start-mwb.sh` (watchdog, own session). The core runs in its own process group; the watchdog `killpg`s it after the core exits, as the Windows job does. Programs MWB opens for you (browser, editor, its own windows, `xclip`) start in their own session so that never ends them.
 
 ## Design decisions to respect
 

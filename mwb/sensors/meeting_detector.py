@@ -1,15 +1,20 @@
-"""Finds calls in any app (design §9.3), from Windows' own record of which apps use the microphone.
+"""Finds calls in any app (design §9.3), from Windows' own record of which apps use the microphone (on Linux, from
+PipeWire's list of running mic streams: see the end of this file).
 
 Every 5 seconds the core reads ...\\CapabilityAccessManager\\ConsentStore\\microphone: Windows keeps a start and stop
 time there for each Store app and each desktop program, and a stop time of 0 means "using the mic now". Reading it
 takes microseconds and needs no admin rights. A holder is matched against config/vc_apps.toml; a browser counts when
 one of its window titles shows a meeting site, read only at that moment. A call starts once an app has held the mic
 for 20 s and ends once it has let go for 60 s. MWB's own process (dictation, recording) is never a call."""
-import ctypes, ctypes.wintypes as wt, os, sys, time, tomllib, winreg
+import ctypes, json, os, shutil, subprocess, sys, time, tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from mwb.winapi import kernel32, user32
+WINDOWS = sys.platform == 'win32'
+if WINDOWS:
+    import ctypes.wintypes as wt
+    import winreg
+    from mwb.winapi import kernel32, user32
 
 CONSENT = r'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore'
 START_AFTER_S, END_AFTER_S = 20, 60
@@ -76,7 +81,7 @@ def own_keys():
     return {n.replace('\\', '#').lower() for n in names}
 
 
-EnumWindowsProc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+EnumWindowsProc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM) if WINDOWS else None
 
 
 def window_titles(exe_names):
@@ -117,6 +122,71 @@ def _clean_title(title, marker):
                  ' - Work', ' - Microsoft​ Edge', '| Microsoft Teams'):
         t = t.replace(junk, '')
     return t.strip(' -|–')
+
+
+# ---- Linux: PipeWire ----------------------------------------------------------------------------------------------
+
+_first_seen = {}            # program name -> when MWB first saw it holding the mic (PipeWire keeps no start time)
+
+
+def pipewire_mic_streams(dump=None, me=None):
+    """[(program name, pid)] of the programs recording from a mic right now: PipeWire's running Stream/Input/Audio
+    nodes. Streams that record the speakers (a monitor), and MWB's own, are left out. dump: pw-dump's JSON, for tests."""
+    if dump is None:
+        exe = shutil.which('pw-dump')
+        if not exe:
+            return []
+        try:
+            dump = json.loads(subprocess.run([exe], capture_output=True, timeout=5).stdout or b'[]')
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            return []
+    me = os.getpid() if me is None else me
+    found = []
+    for o in dump:
+        info = o.get('info') or {}
+        props = info.get('props') or {}
+        if o.get('type') != 'PipeWire:Interface:Node' or props.get('media.class') != 'Stream/Input/Audio':
+            continue
+        if info.get('state') != 'running' or str(props.get('stream.capture.sink', '')).lower() == 'true':
+            continue
+        name = props.get('application.process.binary') or ''
+        if not name or props.get('application.name') == 'MWB':
+            continue
+        try:
+            pid = int(props.get('application.process.id') or 0)
+        except ValueError:
+            pid = 0
+        if pid and (pid == me or _parent(pid) == me):
+            continue
+        found.append((name, pid))
+    return found
+
+
+def _parent(pid):
+    try:
+        with open(f'/proc/{pid}/stat') as f:
+            return int(f.read().rsplit(')', 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def linux_holders(device='microphone', streams=None, now=None):
+    """The programs using the mic now, as Holders. PipeWire has no camera list: 'webcam' is always empty."""
+    if device != 'microphone':
+        return []
+    now = time.time() if now is None else now
+    live = {name for name, _ in (pipewire_mic_streams() if streams is None else streams)}
+    for gone in set(_first_seen) - live:
+        del _first_seen[gone]
+    return [Holder(name, name, False, _first_seen.setdefault(name, now)) for name in sorted(live)]
+
+
+if not WINDOWS:
+    from mwb.linuxapi import window_titles      # noqa: F811 - X11's window list
+    holders = linux_holders                      # noqa: F811
+
+    def own_keys():                              # noqa: F811 - MWB's own streams are left out by pipewire_mic_streams
+        return {'pw-record'}
 
 
 class Apps:

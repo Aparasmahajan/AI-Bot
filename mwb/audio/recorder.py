@@ -1,10 +1,11 @@
 """The two-lane meeting recorder (design §9.3), proven by P0-1: "me" is the microphone and "them" is everything the
-laptop plays (WASAPI loopback of the default speakers or headset), so any call app works the same way.
+laptop plays (WASAPI loopback of the default speakers or headset; on Linux, PipeWire's monitor of the default output), so any
+call app works the same way.
 
 Windows sends loopback packets only while something plays, so the recorder fills those pauses with silence from the
 clock and both lanes keep one timeline. Each lane is cut into 15-28 s pieces at pauses (whisper's sweet spot), and
 each piece is handed on at once: nothing is kept in memory for long, and nothing is kept at all after transcription."""
-import logging, threading, time
+import logging, sys, threading, time
 from array import array
 
 from mwb.audio.vad import Segmenter
@@ -76,8 +77,12 @@ class Recorder:
         t0 = time.perf_counter()
         self.started = time.time()
         self.lanes = {name: Lane(name, self.cfg, self.on_piece) for name in ('me', 'them')}
-        if self.sources:
-            for name, src in self.sources.items():
+        sources = self.sources
+        if not sources and sys.platform != 'win32':         # Linux: PipeWire, the mic and the speakers' monitor
+            from mwb.audio.capture import PwSource
+            sources = {'me': PwSource(), 'them': PwSource(monitor=True)}
+        if sources:
+            for name, src in sources.items():
                 lane = self.lanes[name]
                 lane.begin(src.rate_of(), t0)
                 lane.stream = src

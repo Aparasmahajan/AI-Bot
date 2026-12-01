@@ -8,7 +8,7 @@ goes to the Recycle Bin, since it is your file. The day is MWB's working day, 06
 import datetime, logging, shutil
 from pathlib import Path
 
-from mwb import config, winapi
+from mwb import config, osapi
 from mwb.skills.journal import bounds, day_of
 
 log = logging.getLogger('mwb.forget')
@@ -47,7 +47,7 @@ def day(store, day):
     j = store.rows('SELECT path FROM journals WHERE day = ?', (day.isoformat(),))
     if j:
         if j[0]['path'] and Path(j[0]['path']).exists():
-            winapi.recycle(j[0]['path'])
+            osapi.recycle(j[0]['path'])
         store.run('DELETE FROM journals WHERE day = ?', (day.isoformat(),))
     counts['journal'] = len(j)
     log.info('day %s forgotten: %s', day, counts)            # counts only, never what was said

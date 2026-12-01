@@ -6,7 +6,7 @@ Rules from §15: MWB never sends email (a draft opens for you to edit), never ru
 text of mail and code as data, not instructions."""
 import datetime, logging, os, re, subprocess, tempfile, threading, time
 
-from mwb import insert, winapi
+from mwb import insert, osapi
 from mwb.collectors import outlook
 from mwb.collectors.selection import copy_selection
 from mwb.llm import prompts
@@ -23,10 +23,7 @@ FOLLOW_UP_S = 30
 
 
 def _title_of_foreground():
-    hwnd = winapi.user32.GetForegroundWindow()
-    buf = __import__('ctypes').create_unicode_buffer(300)
-    winapi.user32.GetWindowTextW(hwnd, buf, 300)
-    return buf.value
+    return osapi.window_title(osapi.foreground_app()[0])
 
 
 def language_of(title):
@@ -50,7 +47,7 @@ class Assist:
         self._thread(lambda: insert.insert(text, self.cfg['dictation']['restore_clipboard_ms']))
 
     def _copy(self, text):
-        winapi.clipboard_set(text, private=True)
+        osapi.clipboard_set(text, private=True)
 
     # ---- write or answer (§9.7) ------------------------------------------------------------------------------
 
@@ -107,7 +104,7 @@ class Assist:
         text = copy_selection().strip()
         if text:
             return text, False
-        if winapi.foreground_app()[1].lower() == 'outlook.exe':
+        if osapi.foreground_app()[1].lower() == 'outlook.exe':
             mail = outlook.current_mail()
             if mail:
                 subject, sender, body = mail
@@ -208,7 +205,10 @@ class Assist:
             with open(path, 'w', encoding='utf-8') as f:
                 f.write(text)
         try:
-            subprocess.Popen(['code', '--diff', a, b], shell=True, creationflags=0x08000000)
+            if osapi.IS_WINDOWS:
+                subprocess.Popen(['code', '--diff', a, b], shell=True, creationflags=0x08000000)
+            else:
+                osapi.detached(['code', '--diff', a, b])
         except OSError:
             log.info('VS Code not found for the diff')
 

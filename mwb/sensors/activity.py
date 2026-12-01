@@ -5,41 +5,52 @@ without keyboard or mouse, or a locked screen, counts as away. Apps and titles o
 
 Consecutive samples with the same app and project make one row, so a day is a few hundred rows; a row's end time
 is written at most once a minute. Call tick() from the core's loop."""
-import ctypes, ctypes.wintypes as wt, datetime, fnmatch, logging, re, time
+import ctypes, datetime, fnmatch, logging, re, sys, time
 
-from mwb import winapi
-from mwb.winapi import user32
+from mwb import osapi
 
 log = logging.getLogger('mwb.activity')
 IDLE_S = 300
 SAVE_S = 60
-EDITORS = {'code.exe', 'cursor.exe', 'code - insiders.exe', 'windsurf.exe'}       # "file - folder - Visual Studio Code"
+# Windows program names, then Linux ones
+EDITORS = {'code.exe', 'cursor.exe', 'code - insiders.exe', 'windsurf.exe',     # "file - folder - Visual Studio Code"
+           'code', 'code-insiders', 'codium', 'cursor', 'windsurf'}
 IDES = {'idea64.exe', 'pycharm64.exe', 'webstorm64.exe', 'rider64.exe', 'studio64.exe', 'goland64.exe',
-        'clion64.exe', 'devenv.exe', 'sublime_text.exe', 'notepad++.exe', 'eclipse.exe'}
-MAIL = {'outlook.exe', 'olk.exe', 'hxoutlook.exe', 'thunderbird.exe'}
+        'clion64.exe', 'devenv.exe', 'sublime_text.exe', 'notepad++.exe', 'eclipse.exe',
+        'idea', 'pycharm', 'webstorm', 'rider', 'studio', 'goland', 'clion', 'sublime_text', 'eclipse', 'kate',
+        'mousepad', 'gedit', 'gnome-text-editor', 'geany', 'nvim', 'vim'}
+MAIL = {'outlook.exe', 'olk.exe', 'hxoutlook.exe', 'thunderbird.exe', 'thunderbird', 'thunderbird-bin', 'evolution',
+        'geary'}
 CHAT = {'ms-teams.exe', 'teams.exe', 'slack.exe', 'whatsapp.exe', 'whatsapp.root.exe', 'telegram.exe',
-        'discord.exe', 'zoom.exe', 'webex.exe'}
-BROWSERS = {'msedge.exe', 'chrome.exe', 'brave.exe', 'firefox.exe', 'opera.exe', 'vivaldi.exe', 'arc.exe'}
+        'discord.exe', 'zoom.exe', 'webex.exe',
+        'teams-for-linux', 'teams', 'slack', 'telegram-desktop', 'discord', 'zoom', 'webex', 'signal-desktop'}
+BROWSERS = {'msedge.exe', 'chrome.exe', 'brave.exe', 'firefox.exe', 'opera.exe', 'vivaldi.exe', 'arc.exe',
+            'msedge', 'chrome', 'chromium', 'brave', 'firefox', 'firefox-esr', 'opera', 'vivaldi-bin'}
 TERMINALS = {'windowsterminal.exe', 'conhost.exe', 'cmd.exe', 'powershell.exe', 'pwsh.exe', 'mintty.exe',
-             'wezterm-gui.exe', 'alacritty.exe'}
-AWAY_APPS = {'', 'lockapp.exe', 'logonui.exe'}
+             'wezterm-gui.exe', 'alacritty.exe'} | set(getattr(osapi, 'TERMINALS', ()))     # Linux's, from linuxapi
+AWAY_APPS = {'', 'lockapp.exe', 'logonui.exe', 'xfce4-screensaver', 'light-locker', 'xscreensaver',
+             'gnome-screensaver'}
 
 
-class LASTINPUTINFO(ctypes.Structure):
-    _fields_ = [('cbSize', wt.UINT), ('dwTime', wt.DWORD)]
+if sys.platform == 'win32':
+    import ctypes.wintypes as wt
+    from mwb.winapi import user32
 
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [('cbSize', wt.UINT), ('dwTime', wt.DWORD)]
 
-def idle_seconds():
-    info = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
-    if not user32.GetLastInputInfo(ctypes.byref(info)):
-        return 0.0
-    return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000
+    def idle_seconds():
+        info = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+        if not user32.GetLastInputInfo(ctypes.byref(info)):
+            return 0.0
+        return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000
+else:
+    def idle_seconds():
+        return osapi.idle_seconds()
 
 
 def _title(hwnd):
-    buf = ctypes.create_unicode_buffer(300)
-    user32.GetWindowTextW(hwnd, buf, 300)
-    return buf.value
+    return osapi.window_title(hwnd)
 
 
 def project_of(app, title, repos=(), deny=()):
@@ -93,7 +104,7 @@ class ActivityWatch:
             log.exception('activity sample failed')
 
     def sample(self, t):
-        hwnd, app = winapi.foreground_app()
+        hwnd, app = osapi.foreground_app()
         away = idle_seconds()
         if away >= IDLE_S or app.lower() in AWAY_APPS:
             key, start = ('', '', 1), t - datetime.timedelta(seconds=away if away >= IDLE_S else 0)

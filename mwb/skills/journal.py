@@ -9,7 +9,7 @@ still written, with the facts alone.
 
 The working day runs from 06:00 to 06:00, so late-night commits land on the right day. The journal is a Markdown
 file you own, in Documents\\MWB\\journal; if you edit it, a later run writes beside it instead of over it."""
-import ctypes, ctypes.wintypes as wt, datetime, hashlib, logging, re, threading, time
+import ctypes, datetime, hashlib, logging, re, subprocess, sys, threading, time
 from pathlib import Path
 
 from mwb import config
@@ -49,11 +49,21 @@ def project_tag(name):
 
 
 class GUID(ctypes.Structure):
-    _fields_ = [('Data1', wt.DWORD), ('Data2', wt.WORD), ('Data3', wt.WORD), ('Data4', ctypes.c_ubyte * 8)]
+    _fields_ = [('Data1', ctypes.c_uint32), ('Data2', ctypes.c_uint16), ('Data3', ctypes.c_uint16),
+                ('Data4', ctypes.c_ubyte * 8)]
 
 
 def documents():
-    """The Documents folder where Windows really keeps it: it may have been moved, to OneDrive for example."""
+    """The Documents folder where Windows really keeps it: it may have been moved, to OneDrive for example. On Linux,
+    the XDG Documents folder (xdg-user-dir DOCUMENTS)."""
+    if sys.platform != 'win32':
+        try:
+            out = subprocess.run(['xdg-user-dir', 'DOCUMENTS'], capture_output=True, text=True, timeout=5).stdout
+            if out.strip() and out.strip() != str(Path.home()):
+                return Path(out.strip())
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        return Path.home() / 'Documents'
     guid = GUID(0xFDD39AD0, 0x238F, 0x46AF, (ctypes.c_ubyte * 8)(0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7))
     p = ctypes.c_wchar_p()
     try:

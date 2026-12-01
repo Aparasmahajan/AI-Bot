@@ -5,14 +5,14 @@ model size and that line it still loads, with a warning; below the model size it
 so it refuses and says how much is free."""
 import time
 
-from mwb import winapi
+from mwb import osapi
 
 LOW_GB, LOW_FOR_S = 1.0, 30         # free memory under 1 GB for 30 s: idle workers exit at once
 
 
 def verdict(model_gb, margin_gb, free=None):
     """('ok' | 'tight' | 'short', free GB)."""
-    free = winapi.free_gb() if free is None else free
+    free = osapi.free_gb() if free is None else free
     if free >= model_gb + margin_gb:
         return 'ok', free
     return ('tight' if free >= model_gb else 'short'), free
@@ -25,7 +25,7 @@ class LowMemoryWatch:
         self.since = None
 
     def tick(self, free=None):
-        free = winapi.free_gb() if free is None else free
+        free = osapi.free_gb() if free is None else free
         if free >= LOW_GB:
             self.since = None
             return False

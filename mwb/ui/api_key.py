@@ -4,7 +4,7 @@ Until the tray icon exists (Phase 1), open it with "Set API key.cmd" in the MWB 
 opens the same window. Or run: .venv\\Scripts\\pythonw.exe -m mwb.ui.api_key
 
 The key is never shown in full, printed, logged or written to a file: only Groq and Credential Manager see it."""
-import ctypes, queue, threading, tkinter as tk, webbrowser
+import ctypes, queue, sys, threading, tkinter as tk, webbrowser
 from tkinter import messagebox, ttk
 
 from mwb import credentials
@@ -15,7 +15,8 @@ from mwb.llm.providers import GROQ
 SHEET, PAPER, INK, INK_2, INK_3, RULE, FADED = '#FFFFFF', '#F3F5F8', '#0E1726', '#465267', '#66738A', '#D3D9E3', '#A7B0BF'
 COBALT, COBALT_DARK, COBALT_SOFT = '#2148C9', '#1A3AA3', '#A9B8EA'
 OK, OK_WASH, AMBER, AMBER_WASH, SIGNAL = '#21734B', '#DDF2E6', '#946000', '#F7ECD3', '#CF3F0A'
-FONT = 'Segoe UI'
+FONT = 'Segoe UI' if sys.platform == 'win32' else 'DejaVu Sans'
+SEMIBOLD = (FONT + ' Semibold',) if sys.platform == 'win32' else (FONT,)
 
 WHY_NOT = {     # what a failed check means, in plain words
     'network': "Couldn't reach {host}. Check the internet connection or VPN.",
@@ -93,7 +94,7 @@ class ApiKeyWindow:
         s, px = ttk.Style(self.root), self.px
         s.theme_use('clam')
         s.configure('.', background=SHEET, foreground=INK, font=(FONT, 10))
-        s.configure('Title.TLabel', font=(FONT + ' Semibold', 15))
+        s.configure('Title.TLabel', font=(*SEMIBOLD, 15, *(() if sys.platform == 'win32' else ('bold',))))
         s.configure('Sub.TLabel', foreground=INK_2)
         s.configure('Field.TLabel', foreground=INK_3)
         s.configure('Small.TLabel', foreground=INK_3, font=(FONT, 9))
@@ -129,7 +130,7 @@ class ApiKeyWindow:
         head.grid(row=0, column=0, sticky='w')
         badge = tk.Canvas(head, width=px(38), height=px(38), bg=SHEET, highlightthickness=0)
         _round_rect(badge, 0, 0, px(38), px(38), px(10), fill=COBALT, outline='')
-        badge.create_text(px(19), px(19), text='M', fill='#FFFFFF', font=(FONT + ' Semibold', 14))
+        badge.create_text(px(19), px(19), text='M', fill='#FFFFFF', font=(*SEMIBOLD, 14, *(() if sys.platform == 'win32' else ('bold',))))
         badge.grid(row=0, column=0, rowspan=2, padx=(0, px(12)), sticky='n')
         ttk.Label(head, text='API key', style='Title.TLabel').grid(row=0, column=1, sticky='w')
         ttk.Label(head, style='Sub.TLabel', wraplength=wrap - px(50),
